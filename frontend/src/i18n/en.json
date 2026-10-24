@@ -155,6 +155,7 @@
     "numberDirs": "Number of directories",
     "numberFiles": "Number of files",
     "rename": "Rename",
+    "renameConflict": "A file or folder with this name already exists.",
     "renameMessage": "Insert a new name for",
     "replace": "Replace",
     "replaceMessage": "One of the files you're trying to upload has a conflicting name. Do you wish to skip this file and continue to upload or replace the existing one?\n",

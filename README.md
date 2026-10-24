@@ -8,24 +8,21 @@
 
 File Browser provides a file managing interface within a specified directory and it can be used to upload, delete, preview and edit your files. It is a **create-your-own-cloud**-kind of software where you can just install it on your server, direct it to a path and access your files through a nice web interface.
 
-## Documentation
-
-Documentation on how to install, configure, and contribute to this project is hosted at [filebrowser.org](https://filebrowser.org).
-
 ## Project Status
 
-This project is a finished product which fulfills its goal: be a single binary web File Browser which can be run by anyone anywhere. That means that File Browser is currently on **maintenance-only** mode. Therefore, please note the following:
+This is my personal fork of [File Browser](https://github.com/filebrowser/filebrowser). The upstream repository has been archived.
 
-- It can take a while until someone gets back to you. Please be patient.
-- [Issues](https://github.com/filebrowser/filebrowser/issues) are meant to track bugs. Unrelated issues will be converted into [discussions](https://github.com/filebrowser/filebrowser/discussions).
-- The priority is triaging issues, addressing security issues and reviewing pull requests meant to solve bugs.
-- No new features are planned. Pull requests for new features are not guaranteed to be reviewed.
+I use AI coding agents for rapid development, including new features and fixes that suit my needs. Changes are committed directly to `main` or `master`, without a feature-branch workflow.
 
-Please read [@hacdias' personal reflection](https://hacdias.com/2026/03/11/filebrowser/) on the project status.
+## Documentation
+
+Upstream documentation on installation and configuration is hosted at [filebrowser.org](https://filebrowser.org). Behavior in this fork may differ as development continues.
 
 ## Contributing
 
-Contributions are always welcome. To start contributing to this project, read our [guidelines](CONTRIBUTING.md) first.
+You may open issues or pull requests, but review, responses, and merging are not guaranteed. I recommend maintaining your own fork so you can develop independently of what is accepted here.
+
+The inherited [contribution guide](CONTRIBUTING.md) provides technical background; this fork's development and contribution policy takes precedence.
 
 ## License
 

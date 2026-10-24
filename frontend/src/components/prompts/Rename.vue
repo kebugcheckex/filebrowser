@@ -11,11 +11,23 @@
       </p>
       <input
         id="focus-prompt"
+        ref="nameInput"
         class="input input--block"
+        :class="{ 'input--red': hasConflict }"
         type="text"
+        :aria-invalid="hasConflict"
+        :aria-describedby="hasConflict ? 'rename-conflict' : undefined"
         @keyup.enter="submit"
         v-model.trim="name"
       />
+      <p
+        v-if="hasConflict"
+        id="rename-conflict"
+        class="rename-conflict"
+        role="alert"
+      >
+        {{ $t("prompts.renameConflict") }}
+      </p>
     </div>
 
     <div class="card-action">
@@ -33,7 +45,7 @@
         type="submit"
         :aria-label="$t('buttons.rename')"
         :title="$t('buttons.rename')"
-        :disabled="name === '' || name === oldName"
+        :disabled="!canSubmit"
       >
         {{ $t("buttons.rename") }}
       </button>
@@ -54,10 +66,38 @@ export default {
   data: function () {
     return {
       name: "",
+      siblings: [],
+      loadingSiblings: false,
     };
   },
   created() {
     this.name = this.oldName;
+    this.loadingSiblings = !this.isListing;
+  },
+  async mounted() {
+    // Wait until the modal has focused the input before setting its selection.
+    await this.$nextTick();
+    const input = this.$refs.nameInput;
+    const extensionStart = this.oldName.lastIndexOf(".");
+    const end =
+      !this.target.isDir && extensionStart > 0
+        ? extensionStart
+        : this.oldName.length;
+    input.focus();
+    input.setSelectionRange(0, end);
+
+    if (!this.isListing) {
+      try {
+        const parent = await api.fetch(
+          url.removeLastDir(this.target.url) + "/"
+        );
+        this.siblings = parent.items;
+      } catch (e) {
+        this.$showError(e);
+      } finally {
+        this.loadingSiblings = false;
+      }
+    }
   },
   inject: ["$showError"],
   computed: {
@@ -68,17 +108,33 @@ export default {
       "isListing",
     ]),
     ...mapWritableState(useFileStore, ["reload", "preselect"]),
-    oldName() {
+    target() {
       if (!this.isListing) {
-        return this.req.name;
+        return this.req;
       }
 
       if (this.selectedCount === 0 || this.selectedCount > 1) {
         // This shouldn't happen.
-        return "";
+        return null;
       }
 
-      return this.req.items[this.selected[0]].name;
+      return this.req.items[this.selected[0]];
+    },
+    oldName() {
+      return this.target?.name ?? "";
+    },
+    hasConflict() {
+      if (this.name === this.oldName) return false;
+      const items = this.isListing ? this.req.items : this.siblings;
+      return items.some((item) => item.name === this.name);
+    },
+    canSubmit() {
+      return (
+        this.name !== "" &&
+        this.name !== this.oldName &&
+        !this.hasConflict &&
+        !this.loadingSiblings
+      );
     },
   },
   methods: {
@@ -87,19 +143,11 @@ export default {
       this.closeHovers();
     },
     submit: async function () {
-      if (this.name === "" || this.name === this.oldName) {
+      if (!this.canSubmit) {
         return;
       }
-      let oldLink = "";
-      let newLink = "";
-
-      if (!this.isListing) {
-        oldLink = this.req.url;
-      } else {
-        oldLink = this.req.items[this.selected[0]].url;
-      }
-
-      newLink =
+      const oldLink = this.target.url;
+      const newLink =
         url.removeLastDir(oldLink) + "/" + encodeURIComponent(this.name);
 
       try {
@@ -121,3 +169,9 @@ export default {
   },
 };
 </script>
+
+<style scoped>
+.rename-conflict {
+  color: var(--red);
+}
+</style>
