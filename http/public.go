@@ -134,6 +134,17 @@ var publicDlHandler = withHashFile(func(w http.ResponseWriter, r *http.Request, 
 	return rawDirHandler(w, r, d, file)
 })
 
+// publicViewHandler is the share equivalent of viewHandler: one file, inline,
+// real media type, so relative URLs in a shared HTML file stay inside the share.
+var publicViewHandler = withHashFile(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
+	file := d.raw.(*files.FileInfo)
+	if file.IsDir || files.IsNamedPipe(file.Mode) {
+		return http.StatusNotFound, nil
+	}
+
+	return serveFile(w, r, file, true)
+})
+
 func authenticateShareRequest(r *http.Request, l *share.Link) (int, error) {
 	if l.PasswordHash == "" {
 		return 0, nil

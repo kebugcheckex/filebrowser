@@ -302,6 +302,7 @@ import { filesize } from "@/utils";
 import dayjs from "dayjs";
 import { Base64 } from "js-base64";
 import { createURL } from "@/api/utils";
+import { isHtmlExtension } from "@/utils/url";
 import HeaderBar from "@/components/header/HeaderBar.vue";
 import Action from "@/components/header/Action.vue";
 import Breadcrumbs from "@/components/Breadcrumbs.vue";
@@ -360,9 +361,13 @@ const raw = computed(() => {
     { token: token.value }
   );
 });
-const inlineLink = computed(() =>
-  req.value ? api.getDownloadURL(req.value, true) : ""
-);
+const inlineLink = computed(() => {
+  if (!req.value) return "";
+  if (isHtmlExtension(req.value.extension)) {
+    return api.getViewURL(req.value);
+  }
+  return api.getDownloadURL(req.value, true);
+});
 const humanSize = computed(() => {
   if (req.value) {
     return req.value.isDir

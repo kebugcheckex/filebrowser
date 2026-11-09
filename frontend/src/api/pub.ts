@@ -73,3 +73,11 @@ export function getDownloadURL(res: Resource, inline = false) {
 
   return createURL("api/public/dl/" + res.hash + res.path, params);
 }
+
+export function getViewURL(res: Resource) {
+  const params = {
+    ...(res.token && { token: res.token }),
+  };
+
+  return createURL("api/public/view/" + res.hash + res.path, params);
+}

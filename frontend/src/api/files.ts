@@ -216,6 +216,12 @@ export function getDownloadURL(file: ResourceItem, inline: any) {
   return createURL("api/raw" + file.path, params);
 }
 
+// Rendered page URL. Relative links in the file stay under /api/view/, so a
+// browser loads sibling CSS and images instead of downloading them.
+export function getViewURL(file: ResourceItem) {
+  return createURL("api/view" + file.path, {});
+}
+
 export function getPreviewURL(file: ResourceItem, size: string) {
   const params = {
     inline: "true",

@@ -139,7 +139,7 @@
             </a>
             <a
               target="_blank"
-              :href="previewUrl"
+              :href="openFileUrl"
               class="button button--flat"
               v-if="!fileStore.req?.isDir"
             >
@@ -187,7 +187,7 @@ import { useLayoutStore } from "@/stores/layout";
 import { files as api } from "@/api";
 import { createURL } from "@/api/utils";
 import { resizePreview } from "@/utils/constants";
-import url from "@/utils/url";
+import url, { isHtmlExtension } from "@/utils/url";
 import { throttle } from "lodash-es";
 import HeaderBar from "@/components/header/HeaderBar.vue";
 import Action from "@/components/header/Action.vue";
@@ -304,6 +304,16 @@ const previewUrl = computed(() => {
   }
 
   return api.getDownloadURL(fileStore.req, true);
+});
+
+const openFileUrl = computed(() => {
+  if (!fileStore.req) {
+    return "";
+  }
+  if (isHtmlExtension(fileStore.req.extension)) {
+    return api.getViewURL(fileStore.req);
+  }
+  return previewUrl.value;
 });
 
 const isPdf = computed(() => fileStore.req?.extension.toLowerCase() == ".pdf");

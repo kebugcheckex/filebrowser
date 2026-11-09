@@ -224,14 +224,54 @@ func rawDirHandler(w http.ResponseWriter, r *http.Request, d *data, file *files.
 }
 
 func rawFileHandler(w http.ResponseWriter, r *http.Request, file *files.FileInfo) (int, error) {
+	return serveFile(w, r, file, r.URL.Query().Get("inline") == "true")
+}
+
+// viewHandler serves a single file inline with its real media type so a browser
+// can render HTML and the relative assets next to it. It is not a download and
+// it does not list directories.
+var viewHandler = withUser(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
+	if !d.user.Perm.Download {
+		return http.StatusAccepted, nil
+	}
+
+	file, err := files.NewFileInfo(&files.FileOptions{
+		Fs:         d.user.Fs,
+		Path:       r.URL.Path,
+		Modify:     d.user.Perm.Modify,
+		Expand:     false,
+		ReadHeader: d.server.TypeDetectionByHeader,
+		Checker:    d,
+	})
+	if err != nil {
+		return errToStatus(err), err
+	}
+
+	if file.IsDir || files.IsNamedPipe(file.Mode) {
+		return http.StatusNotFound, nil
+	}
+
+	return serveFile(w, r, file, true)
+})
+
+func serveFile(w http.ResponseWriter, r *http.Request, file *files.FileInfo, inline bool) (int, error) {
 	fd, err := file.Fs.Open(file.Path)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
 	defer fd.Close()
 
-	setContentDisposition(w, r, file)
-	w.Header().Add("Content-Security-Policy", `script-src 'none';`)
+	if inline {
+		w.Header().Set("Content-Disposition", "inline; filename*=utf-8''"+url.PathEscape(file.Name))
+		// Replace the router policy. Its style-src is only 'unsafe-inline',
+		// which blocks the sibling stylesheets a rendered page needs. Scripts
+		// stay disabled because the auth cookie is readable from JavaScript.
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'none'; frame-ancestors 'self'")
+	} else {
+		w.Header().Set("Content-Disposition", "attachment; filename*=utf-8''"+url.PathEscape(file.Name))
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Add("Content-Security-Policy", `script-src 'none';`)
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private")
 	http.ServeContent(w, r, file.Name, file.ModTime, fd)

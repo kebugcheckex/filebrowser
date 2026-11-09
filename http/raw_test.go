@@ -70,6 +70,129 @@ func TestRawArchiveDoesNotManufactureTraversal(t *testing.T) {
 	}
 }
 
+func TestViewHandlerRendersHTMLWithAssets(t *testing.T) {
+	userScope := t.TempDir()
+	site := filepath.Join(userScope, "site")
+	if err := os.MkdirAll(site, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const page = "<!doctype html><link rel=\"stylesheet\" href=\"site.css\"><h1>Hello</h1>"
+	const style = "h1{color:red}"
+	if err := os.WriteFile(filepath.Join(site, "index.html"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(site, "site.css"), []byte(style), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	key := []byte("test-signing-key")
+	perm := users.Permissions{Download: true}
+	st := scopedUserStorage(t, userScope, perm, key)
+	signed := signToken(t, perm, key)
+	server := &settings.Server{}
+
+	do := func(handler handleFunc, target string) *httptest.ResponseRecorder {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, target, http.NoBody)
+		if err != nil {
+			t.Fatalf("failed to create request: %v", err)
+		}
+		req.Header.Set("X-Auth", signed)
+		rec := httptest.NewRecorder()
+		handle(handler, "", st, server).ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("html is inline text/html", func(t *testing.T) {
+		rec := do(viewHandler, "/site/index.html?inline=false")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 body=%q", rec.Code, rec.Body.String())
+		}
+		if got := rec.Body.String(); got != page {
+			t.Fatalf("body = %q, want %q", got, page)
+		}
+		assertInlineRenderHeaders(t, rec, "text/html")
+	})
+
+	t.Run("css sibling is inline text/css", func(t *testing.T) {
+		rec := do(viewHandler, "/site/site.css")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 body=%q", rec.Code, rec.Body.String())
+		}
+		if got := rec.Body.String(); got != style {
+			t.Fatalf("body = %q, want %q", got, style)
+		}
+		assertInlineRenderHeaders(t, rec, "text/css")
+	})
+
+	t.Run("raw html stays an attachment", func(t *testing.T) {
+		rec := do(rawHandler, "/site/index.html")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 body=%q", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Content-Type"); got != "application/octet-stream" {
+			t.Errorf("Content-Type = %q, want application/octet-stream", got)
+		}
+		if got := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(got, "attachment;") {
+			t.Errorf("Content-Disposition = %q, want attachment", got)
+		}
+	})
+
+	t.Run("directory is not listed", func(t *testing.T) {
+		rec := do(viewHandler, "/site")
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404 body=%q", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("escaping symlink is not served", func(t *testing.T) {
+		secret := filepath.Join(t.TempDir(), "secret.txt")
+		if err := os.WriteFile(secret, []byte("OUT-OF-SCOPE-SECRET"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(secret, filepath.Join(site, "escape.html")); err != nil {
+			t.Skipf("cannot create symlink: %v", err)
+		}
+
+		rec := do(viewHandler, "/site/escape.html")
+		if rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "OUT-OF-SCOPE-SECRET") {
+			t.Fatalf("VULNERABLE: view of escaping symlink returned %d body=%q", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("download permission is required", func(t *testing.T) {
+		noDownload := users.Permissions{}
+		locked := scopedUserStorage(t, userScope, noDownload, key)
+		req, err := http.NewRequest(http.MethodGet, "/site/index.html", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Auth", signToken(t, noDownload, key))
+		rec := httptest.NewRecorder()
+		handle(viewHandler, "", locked, server).ServeHTTP(rec, req)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202 body=%q", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+func assertInlineRenderHeaders(t *testing.T, rec *httptest.ResponseRecorder, mediaType string) {
+	t.Helper()
+	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, mediaType) {
+		t.Errorf("Content-Type = %q, want prefix %q", got, mediaType)
+	}
+	if got := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(got, "inline;") {
+		t.Errorf("Content-Disposition = %q, want inline", got)
+	}
+	const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'none'; frame-ancestors 'self'"
+	if got := rec.Header().Get("Content-Security-Policy"); got != csp {
+		t.Errorf("Content-Security-Policy = %q, want %q", got, csp)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+}
+
 func TestSetContentDisposition(t *testing.T) {
 	t.Parallel()
 

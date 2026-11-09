@@ -45,6 +45,7 @@
     "upload": "Upload",
     "openFile": "Open file",
     "openDirect": "View raw",
+    "openRendered": "Open rendered",
     "discardChanges": "Discard",
     "stopSearch": "Stop searching",
     "saveChanges": "Save changes",

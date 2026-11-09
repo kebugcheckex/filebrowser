@@ -8,7 +8,7 @@ if [ "$#" -gt 1 ]; then
   exit 2
 fi
 
-image_name=${1:-filebrowser}
+image_name=${1:-kebugcheck/filebrowser}
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_root"
 

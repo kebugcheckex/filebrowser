@@ -30,6 +30,18 @@
         @action="preview()"
         v-show="isMarkdownFile"
       />
+      <action
+        v-if="isHtmlFile && authStore.user?.perm.download"
+        icon="preview"
+        :label="t('buttons.preview')"
+        @action="previewHtml()"
+      />
+      <action
+        v-if="isHtmlFile && authStore.user?.perm.download"
+        icon="open_in_new"
+        :label="t('buttons.openRendered')"
+        @action="openRendered()"
+      />
     </header-bar>
 
     <!-- preview container -->
@@ -72,7 +84,21 @@
         class="md_preview"
         v-html="previewContent"
       ></div>
-      <form v-show="!isPreview || !isMarkdownFile" id="editor"></form>
+      <!-- allow-same-origin lets the frame send the auth cookie to sibling
+           assets. Scripts stay disabled by the sandbox and by the response
+           Content-Security-Policy. -->
+      <iframe
+        v-if="isPreview && isHtmlFile"
+        id="html-preview"
+        :src="htmlPreviewSrc"
+        :title="fileStore.req?.name"
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        referrerpolicy="no-referrer"
+      ></iframe>
+      <form
+        v-show="!isPreview || (!isMarkdownFile && !isHtmlFile)"
+        id="editor"
+      ></form>
     </template>
   </div>
 </template>
@@ -80,7 +106,7 @@
 <script setup lang="ts">
 import { files as api } from "@/api";
 import buttons from "@/utils/buttons";
-import url from "@/utils/url";
+import url, { isHtmlExtension } from "@/utils/url";
 import ace, { Ace, version as ace_version } from "ace-builds";
 import "ace-builds/src-noconflict/ext-language_tools";
 import modelist from "ace-builds/src-noconflict/ext-modelist";
@@ -95,7 +121,15 @@ import { useLayoutStore } from "@/stores/layout";
 import { getEditorTheme } from "@/utils/theme";
 import { marked } from "marked";
 import markedKatex from "marked-katex-extension";
-import { inject, onBeforeUnmount, onMounted, ref, watchEffect } from "vue";
+import {
+  computed,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  watchEffect,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { read, copy } from "@/utils/clipboard";
@@ -116,9 +150,14 @@ const fontSize = ref(parseInt(localStorage.getItem("editorFontSize") || "14"));
 
 const isPreview = ref(false);
 const previewContent = ref("");
+const htmlPreviewSrc = ref("");
 const isMarkdownFile =
   fileStore.req?.name.endsWith(".md") ||
   fileStore.req?.name.endsWith(".markdown");
+const isHtmlFile = computed(() => isHtmlExtension(fileStore.req?.extension));
+const viewUrl = computed(() =>
+  fileStore.req ? api.getViewURL(fileStore.req) : ""
+);
 const katexOptions = {
   output: "mathml" as const,
   throwOnError: false,
@@ -266,19 +305,75 @@ const handlePageChange = (event: BeforeUnloadEvent) => {
   }
 };
 
+const cacheBusted = (raw: string) => {
+  const join = raw.includes("?") ? "&" : "?";
+  return `${raw}${join}t=${Date.now()}`;
+};
+
 const save = async (throwError?: boolean) => {
   const button = "save";
   buttons.loading("save");
 
   try {
-    await api.put(route.path, editor.value?.getValue());
+    const content = editor.value?.getValue() ?? "";
+    await api.put(route.path, content);
     editor.value?.session.getUndoManager().markClean();
+    if (fileStore.req) {
+      fileStore.req.content = content;
+    }
+    if (isPreview.value && isHtmlFile.value) {
+      htmlPreviewSrc.value = cacheBusted(viewUrl.value);
+    }
     buttons.success(button);
   } catch (e: any) {
     buttons.done(button);
     $showError(e);
     if (throwError) throw e;
   }
+};
+
+const editorIsClean = () =>
+  editor.value?.session.getUndoManager().isClean() ?? true;
+
+const revertEditor = () => {
+  editor.value?.setValue(fileStore.req?.content ?? "", -1);
+  editor.value?.session.getUndoManager().reset();
+  editor.value?.session.getUndoManager().markClean();
+};
+
+const openInNewTab = (target: string) => {
+  window.open(target, "_blank", "noopener,noreferrer");
+};
+
+const withSavedContent = (action: () => void) => {
+  if (editorIsClean()) {
+    action();
+    return;
+  }
+
+  layoutStore.showHover({
+    prompt: "discardEditorChanges",
+    confirm: (event: Event) => {
+      event.preventDefault();
+      revertEditor();
+      layoutStore.closeHovers();
+      action();
+    },
+    saveAction: async () => {
+      try {
+        await save(true);
+        layoutStore.closeHovers();
+        action();
+      } catch {
+        // save() already reported the error and left the buffer dirty.
+      }
+    },
+  });
+};
+
+const showHtmlPreview = () => {
+  htmlPreviewSrc.value = cacheBusted(viewUrl.value);
+  isPreview.value = true;
 };
 
 const increaseFontSize = () => {
@@ -324,6 +419,56 @@ const finishClose = () => {
 const preview = () => {
   isPreview.value = !isPreview.value;
 };
+
+const previewHtml = () => {
+  if (isPreview.value) {
+    isPreview.value = false;
+    return;
+  }
+  withSavedContent(showHtmlPreview);
+};
+
+const openRendered = () => {
+  if (editorIsClean()) {
+    openInNewTab(viewUrl.value);
+    return;
+  }
+
+  layoutStore.showHover({
+    prompt: "discardEditorChanges",
+    confirm: (event: Event) => {
+      event.preventDefault();
+      revertEditor();
+      layoutStore.closeHovers();
+      openInNewTab(viewUrl.value);
+    },
+    // Open the tab in this click, before save() awaits, or the browser
+    // blocks it as a popup.
+    saveAction: async () => {
+      const popup = window.open("about:blank", "_blank");
+      if (popup) {
+        popup.opener = null;
+      }
+      try {
+        await save(true);
+        layoutStore.closeHovers();
+        if (popup && !popup.closed) {
+          popup.location.replace(viewUrl.value);
+        }
+      } catch {
+        popup?.close();
+      }
+    },
+  });
+};
+
+watch(
+  () => fileStore.req?.path,
+  () => {
+    isPreview.value = false;
+    htmlPreviewSrc.value = "";
+  }
+);
 </script>
 
 <style scoped>
@@ -354,6 +499,13 @@ const preview = () => {
 .editor-header > div > button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+#html-preview {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
 }
 
 .editor-header > div > button > span > i {

@@ -35,6 +35,12 @@ export function encodePath(str: string) {
     .join("/");
 }
 
+const htmlExtensions = new Set([".html", ".htm", ".htmls", ".htx"]);
+
+export function isHtmlExtension(extension: string | undefined): boolean {
+  return htmlExtensions.has((extension ?? "").toLowerCase());
+}
+
 export default {
   encodeRFC5987ValueChars,
   removeLastDir,
