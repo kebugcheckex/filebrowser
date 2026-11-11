@@ -22,7 +22,7 @@ declare global {
     ReCaptcha: boolean;
     ReCaptchaHost?: string;
     ReCaptchaKey?: string;
-    Theme: "" | "light" | "dark";
+    Theme: UserTheme;
     EnableThumbs: boolean;
     ResizePreview: boolean;
     EnableExec: boolean;

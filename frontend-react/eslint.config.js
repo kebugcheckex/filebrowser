@@ -20,5 +20,11 @@ export default tseslint.config(
       globals: globals.browser,
     },
   },
+  {
+    // Declarations copied from frontend/src/types. Keep them as they are there
+    // so that fixes port across while both UIs exist.
+    files: ["src/types/{api,settings,user}.d.ts"],
+    rules: { "@typescript-eslint/no-explicit-any": "off" },
+  },
   prettierRecommended
 );

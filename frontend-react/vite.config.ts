@@ -33,12 +33,20 @@ const plugins = [
   keepGitkeep(),
 ];
 
+const resolve = {
+  alias: { "@": path.resolve(import.meta.dirname, "src") },
+};
+
 // https://vite.dev/config/
 export default defineConfig(({ command }) => {
   if (command === "serve") {
     return {
       plugins,
+      resolve,
       server: {
+        // The translation catalogs are imported from ../frontend/src/i18n,
+        // outside this package, so dev has to be allowed to serve the repo.
+        fs: { allow: [path.resolve(import.meta.dirname, "..")] },
         proxy: {
           "/api/command": {
             target: "ws://127.0.0.1:8080",
@@ -53,6 +61,7 @@ export default defineConfig(({ command }) => {
   // command === "build"
   return {
     plugins,
+    resolve,
     base: "",
     build: {
       rollupOptions: {

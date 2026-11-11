@@ -1,21 +1,23 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import CssBaseline from "@mui/material/CssBaseline";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
-import App from "./App";
-import { routerBasename } from "./config";
+import { ThemeProvider } from "@mui/material/styles";
+import "@/i18n";
+import { routerBasename } from "@/config";
+import { createAppRouter } from "@/router";
+import { buildTheme, themeMode } from "@/theme";
+import { color, theme, uiBaseURL } from "@/utils/constants";
 
-const theme = createTheme();
-
-const router = createBrowserRouter([{ path: "*", element: <App /> }], {
-  basename: routerBasename(window.FileBrowser.UIBaseURL),
-});
+const router = createAppRouter(routerBasename(uiBaseURL));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
+    <ThemeProvider
+      theme={buildTheme(color)}
+      defaultMode={themeMode(theme)}
+      noSsr
+    >
       <CssBaseline />
       <RouterProvider router={router} />
     </ThemeProvider>
