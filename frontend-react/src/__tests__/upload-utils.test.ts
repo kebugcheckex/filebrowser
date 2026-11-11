@@ -5,6 +5,7 @@ import {
   buildUploads,
   checkConflict,
   inputFiles,
+  resolveTransfer,
   scanFiles,
 } from "@/utils/upload";
 
@@ -403,5 +404,39 @@ describe("applyResolution", () => {
     ]);
     // The input is left alone.
     expect(files[1].overwrite).toBeUndefined();
+  });
+});
+
+describe("resolveTransfer", () => {
+  const items = ["keep", "replace", "skip", "both", "none"].map((name) => ({
+    from: `/files/${name}`,
+    to: `/files/dir/${name}`,
+    overwrite: false,
+  }));
+  const conflict = (
+    index: number,
+    checked: ConflictingResource["checked"]
+  ): ConflictingResource => ({
+    index,
+    name: `/dir/${index}`,
+    origin: { lastModified: undefined, size: 1 },
+    dest: { lastModified: undefined, size: 1 },
+    checked,
+  });
+
+  it("overwrites, renames, skips or keeps each item as the user chose", () => {
+    const kept = resolveTransfer(items, [
+      conflict(1, ["origin"]),
+      conflict(2, ["dest"]),
+      conflict(3, ["origin", "dest"]),
+      conflict(4, []),
+    ]);
+
+    expect(kept).toEqual([
+      items[0],
+      { ...items[1], overwrite: true },
+      { ...items[3], rename: true },
+    ]);
+    expect(items[1].overwrite).toBe(false);
   });
 });

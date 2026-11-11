@@ -151,7 +151,7 @@ This is a reference, not a gate. A feature does not have to exist in React. If i
 
 ### Binary size
 
-The first slice should add roughly 1 MB to the embed (React, React Router, tree-shaken MUI, Emotion, app code, gzip twins). A fairly complete React app with lazy Ace, video.js, and epubjs should be about 4–6 MB, so the coexistence binary embeds roughly 16–18 MB of frontend against about 12 MB today. After Vue is deleted, the embed should be smaller than today, because the legacy twins and brotli files go away. These are estimates. Measured after the scaffold commit (2026-11-10): `frontend-react/dist` is 656 KB (one 420 KB entry chunk plus its 133 KB gzip twin, the icons, and the template), against 12 MB for `frontend/dist`. After the listing commit (2026-11-10): 1 MB (a 690 KB entry chunk plus its 220 KB gzip twin). After the upload commit (2026-11-10): 1.2 MB (a 754 KB entry chunk plus its 239 KB gzip twin, and tus-js-client in a 60 KB chunk loaded on the first upload). Route-level code splitting is due before the entry chunk grows much further.
+The first slice should add roughly 1 MB to the embed (React, React Router, tree-shaken MUI, Emotion, app code, gzip twins). A fairly complete React app with lazy Ace, video.js, and epubjs should be about 4–6 MB, so the coexistence binary embeds roughly 16–18 MB of frontend against about 12 MB today. After Vue is deleted, the embed should be smaller than today, because the legacy twins and brotli files go away. These are estimates. Measured after the scaffold commit (2026-11-10): `frontend-react/dist` is 656 KB (one 420 KB entry chunk plus its 133 KB gzip twin, the icons, and the template), against 12 MB for `frontend/dist`. After the listing commit (2026-11-10): 1 MB (a 690 KB entry chunk plus its 220 KB gzip twin). After the upload commit (2026-11-10): 1.2 MB (a 754 KB entry chunk plus its 239 KB gzip twin, and tus-js-client in a 60 KB chunk loaded on the first upload). After the file actions commit (2026-11-11): 1.2 MB (a 777 KB entry chunk plus its 246 KB gzip twin). Route-level code splitting is due before the entry chunk grows much further.
 
 ### Testing
 
@@ -225,6 +225,7 @@ flowchart TD
    Upload with TUS and the fallback, conflict dialog, drag-and-drop with the row `url`, ported helper tests.
 5. **`feat(frontend-react): copy, move, rename, and delete`**
    File actions and their dialogs, multi-select, multi-file archive download, and the listing preferences that write user settings (sort, view mode, `singleClick`, date format).
+   Done. Sort and view mode are written with `PUT /api/users/{id}` naming only the changed field. `singleClick` and the date format are honored here but edited on the profile page in item 10. Behavior kept from the Vue UI: the server's `asc` means Z to A for names but smallest or oldest first for sizes and dates; a copy into the same folder sends `rename=true` without a conflict check; a cut-paste into the same folder does nothing; `redirectAfterCopyMove` follows a copy or move to its destination; archives are plain links, with no probe request, because a request makes the server build the archive.
 6. **`feat(frontend-react): stream search results`**
    NDJSON search with abort.
 7. **`feat(frontend-react): add shares and the public share browser`**

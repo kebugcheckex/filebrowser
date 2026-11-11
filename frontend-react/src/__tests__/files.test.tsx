@@ -901,6 +901,91 @@ describe("file actions", () => {
     ]);
   });
 
+  const fileAt = (path: string): Handler =>
+    resource(encodeURI(path), () =>
+      Response.json({
+        ...dirListing("/"),
+        path,
+        name: path.split("/").pop(),
+        isDir: false,
+        size: 2048,
+        type: "pdf",
+        extension: ".pdf",
+        items: undefined,
+      })
+    );
+
+  it("renames a file from its page and opens it at the new name", async () => {
+    loggedIn();
+    serve(
+      mutations(),
+      fileAt("/docs/report.pdf"),
+      fileAt("/docs/final report.pdf"),
+      dir("/docs/", [{ name: "report.pdf" }, { name: "other.pdf" }])
+    );
+    await boot("/fb/v2/files/docs/report.pdf");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rename" });
+    const input = within(dialog).getByRole("textbox");
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Rename",
+    });
+
+    fireEvent.change(input, { target: { value: "other.pdf" } });
+    // The names next to it load first.
+    expect(
+      await within(dialog).findByText(
+        "A file or folder with this name already exists."
+      )
+    ).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "final report.pdf" } });
+    await vi.waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(submit);
+
+    expect(
+      await screen.findByRole("heading", { name: "final report.pdf" })
+    ).toBeTruthy();
+    expect(where()).toBe("/fb/v2/files/docs/final%20report.pdf");
+    expect(changes).toEqual([
+      patch(
+        "/fb/api/resources/docs/report.pdf?action=rename&destination=%2Fdocs%2Ffinal%2520report.pdf&override=false&rename=false"
+      ),
+    ]);
+  });
+
+  it("deletes a file from its page and opens its folder", async () => {
+    loggedIn();
+    serve(mutations(), fileAt("/docs/report.pdf"), dir("/docs/"));
+    await boot("/fb/v2/files/docs/report.pdf");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      within(
+        await screen.findByRole("dialog", { name: "Delete files" })
+      ).getByRole("button", { name: "Delete" })
+    );
+
+    expect(await screen.findByText("It feels lonely here...")).toBeTruthy();
+    expect(where()).toBe("/fb/v2/files/docs/");
+    expect(changes).toEqual([
+      { method: "DELETE", url: "/fb/api/resources/docs/report.pdf" },
+    ]);
+  });
+
+  it("offers no rename or delete on a file page without the permissions", async () => {
+    loggedIn({ rename: false, delete: false });
+    serve(fileAt("/docs/report.pdf"));
+    await boot("/fb/v2/files/docs/report.pdf");
+
+    expect(
+      await screen.findByRole("heading", { name: "report.pdf" })
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
   it("switches the view and saves it", async () => {
     loggedIn();
     serve(mutations(), dir("/", root));
