@@ -1,10 +1,18 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 // See router.test.tsx for why RouterProvider comes from react-router.
 import { RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { createAppRouter } from "@/router";
 import { useAuthStore } from "@/stores/auth";
+import { useClipboardStore } from "@/stores/clipboard";
 import { useNotificationStore } from "@/stores/notifications";
 import { abortUploads, useUploadStore } from "@/stores/upload";
 import { makeToken } from "@/test/jwt";
@@ -116,6 +124,7 @@ afterEach(() => {
   if (logoutTimer) clearTimeout(logoutTimer);
   useAuthStore.getState().clearUser();
   useNotificationStore.getState().dismiss();
+  useClipboardStore.getState().reset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -162,13 +171,10 @@ describe("the file listing", () => {
       within(table)
         .getAllByRole("row")
         .slice(1)
-        .map((tr) => tr.querySelector("td")?.textContent)
+        .map((tr) => tr.querySelector("td:nth-child(2)")?.textContent)
     ).toEqual(["docs", "a#b", "report.pdf", "notes.txt"]);
     expect(within(row("report.pdf")).getByText("2 KiB")).toBeTruthy();
     expect(within(row("docs")).getByText("—")).toBeTruthy();
-
-    // Nothing selected: nothing to download yet.
-    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
 
     fireEvent.click(row("report.pdf"), { detail: 1 });
     expect(row("report.pdf").getAttribute("aria-selected")).toBe("true");
@@ -198,14 +204,48 @@ describe("the file listing", () => {
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
   });
 
-  it("does not download a folder on its own", async () => {
+  it("downloads a selected folder as an archive in the format picked", async () => {
     loggedIn();
     serve(dir("/", root));
     await boot("/fb/v2/files/");
 
     fireEvent.click(await screen.findByText("docs"), { detail: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Download files",
+    });
+    fireEvent.click(within(dialog).getByText("tar.gz"));
 
-    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0].getAttribute("href")).toBe(
+      "/fb/api/raw/docs/?algo=targz"
+    );
+    // No request: the link makes the server build the archive.
+    expect(requested("/fb/api/raw/docs/?algo=targz")).toHaveLength(0);
+  });
+
+  it("downloads several items, or the whole folder, as one archive", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("a#b"), { detail: 1 });
+    fireEvent.click(screen.getByText("report.pdf"), {
+      detail: 1,
+      ctrlKey: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByText("zip"));
+
+    expect(clicked[0].getAttribute("href")).toBe(
+      "/fb/api/raw/?files=%2Fa%2523b%2F%2C%2Freport.pdf&algo=zip"
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByText("zip"));
+
+    expect(clicked[1].getAttribute("href")).toBe("/fb/api/raw/?algo=zip");
   });
 
   it("reports a refused download instead of saving an empty file", async () => {
@@ -370,6 +410,522 @@ describe("the file listing", () => {
 
     await vi.waitFor(() => expect(clicked).toHaveLength(1));
     expect(clicked[0].getAttribute("href")).toBe("/fb/api/raw/report.pdf");
+  });
+});
+
+/** A folder whose items may change between loads. */
+const liveDir = (path: string, items: () => ItemSpec[]) =>
+  resource(encodeURI(path).replace(/#/g, "%23"), () =>
+    Response.json(dirListing(path, items()))
+  );
+
+interface Change {
+  method: string;
+  url: string;
+  body?: unknown;
+}
+let changes: Change[];
+
+/** Records every request that is not a GET and answers it with `status`. */
+const mutations =
+  (status = 200): Handler =>
+  (url, init) => {
+    const method = init.method ?? "GET";
+    if (method === "GET" || url === "/fb/api/renew") return undefined;
+    changes.push({
+      method,
+      url,
+      ...(typeof init.body === "string" && { body: JSON.parse(init.body) }),
+    });
+    return new Response("", { status });
+  };
+
+const patch = (url: string): Change => ({ method: "PATCH", url });
+
+/** A drag of rows inside the page, which carries no files. */
+const rowDrag = () => ({
+  dataTransfer: {
+    types: ["application/x-filebrowser-items"],
+    files: [],
+    setData: vi.fn(),
+    effectAllowed: "",
+    dropEffect: "",
+  },
+});
+
+const button = (name: string) => screen.getByRole("button", { name });
+
+describe("file actions", () => {
+  beforeEach(() => {
+    changes = [];
+  });
+
+  it("deletes the selection after asking and selects what took its place", async () => {
+    loggedIn();
+    let items = root;
+    serve(
+      mutations(),
+      liveDir("/", () => items)
+    );
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
+    fireEvent.click(button("Delete"));
+    const dialog = await screen.findByRole("dialog", { name: "Delete files" });
+    expect(
+      within(dialog).getByText(
+        "Are you sure you wish to delete this file/folder?"
+      )
+    ).toBeTruthy();
+
+    items = root.filter((item) => item.name !== "report.pdf");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await vi.waitFor(() => expect(screen.queryByText("report.pdf")).toBeNull());
+    expect(changes).toEqual([
+      { method: "DELETE", url: "/fb/api/resources/report.pdf" },
+    ]);
+    expect(row("notes.txt").getAttribute("aria-selected")).toBe("true");
+    expect(where()).toBe("/fb/v2/files/");
+  });
+
+  it("selects a range with Shift and asks before deleting it with the Delete key", async () => {
+    loggedIn();
+    serve(mutations(), dir("/", root));
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("docs"), { detail: 1 });
+    fireEvent.click(screen.getByText("report.pdf"), {
+      detail: 1,
+      shiftKey: true,
+    });
+    expect(
+      ["docs", "a#b", "report.pdf", "notes.txt"].map((name) =>
+        row(name).getAttribute("aria-selected")
+      )
+    ).toEqual(["true", "true", "true", "false"]);
+
+    fireEvent.keyDown(window, { key: "Delete" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete files" });
+    expect(
+      within(dialog).getByText("Are you sure you wish to delete 3 file(s)?")
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(changes).toEqual([]);
+  });
+
+  it("toggles with Ctrl, the checkboxes and Ctrl+A", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("docs"), { detail: 1 });
+    fireEvent.click(screen.getByText("notes.txt"), {
+      detail: 1,
+      ctrlKey: true,
+    });
+    fireEvent.click(screen.getByText("docs"), { detail: 1, metaKey: true });
+    expect(row("docs").getAttribute("aria-selected")).toBe("false");
+    expect(row("notes.txt").getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select a#b" }));
+    expect(row("a#b").getAttribute("aria-selected")).toBe("true");
+    expect(row("notes.txt").getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    const all = screen.getByRole("checkbox", { name: "Select all" });
+    expect((all as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(all);
+    expect(
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .every((tr) => tr.getAttribute("aria-selected") === "false")
+    ).toBe(true);
+  });
+
+  it("renames with F2 and refuses a name that is taken", async () => {
+    loggedIn();
+    let items = root;
+    serve(
+      mutations(),
+      liveDir("/", () => items)
+    );
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
+    fireEvent.keyDown(window, { key: "F2" });
+    const dialog = await screen.findByRole("dialog", { name: "Rename" });
+    const input = within(dialog).getByRole<HTMLInputElement>("textbox");
+    expect(input.value).toBe("notes.txt");
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Rename",
+    });
+    expect(submit.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "report.pdf" } });
+    expect(
+      within(dialog).getByText(
+        "A file or folder with this name already exists."
+      )
+    ).toBeTruthy();
+    expect(submit.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "to do.txt" } });
+    items = root.map((item) =>
+      item.name === "notes.txt" ? { ...item, name: "to do.txt" } : item
+    );
+    fireEvent.click(submit);
+
+    expect(await screen.findByText("to do.txt")).toBeTruthy();
+    expect(changes).toEqual([
+      patch(
+        "/fb/api/resources/notes.txt?action=rename&destination=%2Fto%2520do.txt&override=false&rename=false"
+      ),
+    ]);
+    expect(row("to do.txt").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("copies the selection into the folder picked and stays", async () => {
+    loggedIn();
+    serve(
+      mutations(),
+      dir("/", root),
+      dir("/docs/", [{ name: "inner", isDir: true }])
+    );
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
+    fireEvent.click(screen.getByText("notes.txt"), {
+      detail: 1,
+      ctrlKey: true,
+    });
+    fireEvent.click(button("Copy file"));
+    const dialog = await screen.findByRole("dialog", { name: "Copy" });
+    const picker = within(dialog).getByRole("list", {
+      name: "Currently navigating on:",
+    });
+
+    // Only folders can be the destination.
+    expect(await within(picker).findByText("a#b")).toBeTruthy();
+    expect(within(picker).queryByText("report.pdf")).toBeNull();
+    expect(within(picker).queryByText("..")).toBeNull();
+
+    fireEvent.click(within(picker).getByText("docs"), { detail: 2 });
+    expect(await within(picker).findByText("inner")).toBeTruthy();
+    expect(within(picker).getByText("..")).toBeTruthy();
+    expect(within(dialog).getByText("/files/docs/")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
+
+    await vi.waitFor(() => expect(changes).toHaveLength(2));
+    expect(changes).toEqual([
+      patch(
+        "/fb/api/resources/report.pdf?action=copy&destination=%2Fdocs%2Freport.pdf&override=false&rename=false"
+      ),
+      patch(
+        "/fb/api/resources/notes.txt?action=copy&destination=%2Fdocs%2Fnotes.txt&override=false&rename=false"
+      ),
+    ]);
+    expect(where()).toBe("/fb/v2/files/");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not move into the folder the items are in, or a folder into itself", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("docs"), { detail: 1 });
+    fireEvent.click(button("Move file"));
+    const dialog = await screen.findByRole("dialog", { name: "Move" });
+    const picker = within(dialog).getByRole("list");
+
+    expect(await within(picker).findByText("a#b")).toBeTruthy();
+    expect(within(picker).queryByText("docs")).toBeNull();
+    const move = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Move",
+    });
+    expect(move.disabled).toBe(true);
+
+    fireEvent.click(within(picker).getByText("a#b"), { detail: 1 });
+    expect(move.disabled).toBe(false);
+    fireEvent.click(within(picker).getByText("a#b"), { detail: 1 });
+    expect(move.disabled).toBe(true);
+  });
+
+  it("asks about names taken in the destination and follows the move there", async () => {
+    const token = makeToken({ redirectAfterCopyMove: true });
+    localStorage.setItem("jwt", token);
+    serve(
+      renew(token),
+      mutations(),
+      dir("/", root),
+      dir("/docs/", [{ name: "report.pdf", size: 1 }])
+    );
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
+    fireEvent.click(button("Move file"));
+    const dialog = await screen.findByRole("dialog", { name: "Move" });
+    fireEvent.click(await within(dialog).findByText("docs"), { detail: 1 });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    fireEvent.click(
+      await screen.findByText("Replace all files in destination folder")
+    );
+
+    await vi.waitFor(() => expect(where()).toBe("/fb/v2/files/docs/"));
+    expect(changes).toEqual([
+      patch(
+        "/fb/api/resources/report.pdf?action=rename&destination=%2Fdocs%2Freport.pdf&override=true&rename=false"
+      ),
+    ]);
+    await vi.waitFor(() =>
+      expect(row("report.pdf").getAttribute("aria-selected")).toBe("true")
+    );
+  });
+
+  it("keeps both versions of a copy when told to", async () => {
+    loggedIn();
+    serve(
+      mutations(),
+      dir("/", root),
+      dir("/docs/", [{ name: "notes.txt", size: 1 }])
+    );
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
+    fireEvent.click(button("Copy file"));
+    const dialog = await screen.findByRole("dialog", { name: "Copy" });
+    fireEvent.click(await within(dialog).findByText("docs"), { detail: 1 });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
+    fireEvent.click(
+      await screen.findByText("Rename all files (create a copy)")
+    );
+
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    expect(changes[0]).toEqual(
+      patch(
+        "/fb/api/resources/notes.txt?action=copy&destination=%2Fdocs%2Fnotes.txt&override=false&rename=true"
+      )
+    );
+  });
+
+  it("copies with Ctrl+C and Ctrl+V into the same folder as a new copy", async () => {
+    loggedIn();
+    serve(mutations(), dir("/", root));
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
+    fireEvent.keyDown(window, { key: "c", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    // Without a conflict check: the server picks the new name.
+    expect(changes[0]).toEqual(
+      patch(
+        "/fb/api/resources/notes.txt?action=copy&destination=%2Fnotes.txt&override=false&rename=true"
+      )
+    );
+    await vi.waitFor(() =>
+      expect(requested("/fb/api/resources/")).toHaveLength(2)
+    );
+    expect(useClipboardStore.getState().items).toHaveLength(1);
+  });
+
+  it("moves with Ctrl+X and Ctrl+V into another folder", async () => {
+    loggedIn();
+    // The file shows up in docs once it is moved.
+    serve(
+      mutations(),
+      dir("/", root),
+      liveDir("/docs/", () =>
+        changes.length > 0 ? [{ name: "report.pdf", size: 2048 }] : []
+      )
+    );
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
+    fireEvent.keyDown(window, { key: "x", ctrlKey: true });
+    // Pasting where it is changes nothing.
+    fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+
+    fireEvent.click(screen.getByText("docs"), { detail: 2 });
+    expect(await screen.findByText("It feels lonely here...")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+
+    expect(await screen.findByText("report.pdf")).toBeTruthy();
+    expect(changes).toEqual([
+      patch(
+        "/fb/api/resources/report.pdf?action=rename&destination=%2Fdocs%2Freport.pdf&override=false&rename=false"
+      ),
+    ]);
+    expect(row("report.pdf").getAttribute("aria-selected")).toBe("true");
+    expect(useClipboardStore.getState().items).toEqual([]);
+  });
+
+  it("moves rows dragged onto a folder, or copies them with Ctrl", async () => {
+    loggedIn();
+    serve(mutations(), dir("/", root), dir("/docs/"));
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
+    fireEvent.click(screen.getByText("notes.txt"), {
+      detail: 1,
+      ctrlKey: true,
+    });
+    expect(row("report.pdf").draggable).toBe(true);
+    fireEvent.dragStart(row("report.pdf"), rowDrag());
+    // Not onto a file, or onto a dragged folder.
+    expect(fireEvent.dragOver(row("notes.txt"), rowDrag())).toBe(true);
+    expect(fireEvent.dragOver(row("docs"), rowDrag())).toBe(false);
+    fireEvent.drop(row("docs"), rowDrag());
+
+    await vi.waitFor(() => expect(changes).toHaveLength(2));
+    expect(changes.map((change) => change.url)).toEqual([
+      "/fb/api/resources/report.pdf?action=rename&destination=%2Fdocs%2Freport.pdf&override=false&rename=false",
+      "/fb/api/resources/notes.txt?action=rename&destination=%2Fdocs%2Fnotes.txt&override=false&rename=false",
+    ]);
+
+    fireEvent.dragStart(row("notes.txt"), rowDrag());
+    // jsdom has no DragEvent, so the init cannot carry the modifier keys.
+    const drop = createEvent.drop(row("a#b"), rowDrag());
+    Object.defineProperty(drop, "ctrlKey", { value: true });
+    fireEvent(row("a#b"), drop);
+
+    await vi.waitFor(() => expect(changes).toHaveLength(3));
+    expect(changes[2].url).toBe(
+      "/fb/api/resources/notes.txt?action=copy&destination=%2Fa%2523b%2Fnotes.txt&override=false&rename=false"
+    );
+  });
+
+  it("creates a folder and selects it", async () => {
+    loggedIn();
+    FakeXHR.install(200);
+    let items = root;
+    serve(liveDir("/", () => items));
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+
+    fireEvent.click(button("New folder"));
+    const dialog = await screen.findByRole("dialog", { name: "New directory" });
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "my dir" },
+    });
+    items = [...root, { name: "my dir", isDir: true }];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    expect(await screen.findByText("my dir")).toBeTruthy();
+    expect(FakeXHR.requests.map((xhr) => [xhr.method, xhr.url])).toEqual([
+      ["POST", "/fb/api/resources/my%20dir/?override=false"],
+    ]);
+    expect(row("my dir").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("offers the actions of a row in its context menu", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/v2/files/");
+
+    fireEvent.contextMenu(await screen.findByText("notes.txt"));
+
+    expect(row("notes.txt").getAttribute("aria-selected")).toBe("true");
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent)
+    ).toEqual([
+      "Rename",
+      "Copy file",
+      "Move file",
+      "Delete",
+      "Download",
+      "New folder",
+    ]);
+
+    fireEvent.click(within(menu).getByText("Rename"));
+    expect(await screen.findByRole("dialog", { name: "Rename" })).toBeTruthy();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("hides the actions the user has no permission for", async () => {
+    loggedIn({ create: false, rename: false, delete: false });
+    serve(dir("/", root));
+    await boot("/fb/v2/files/");
+
+    fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
+
+    for (const name of [
+      "Rename",
+      "Copy file",
+      "Move file",
+      "Delete",
+      "New folder",
+    ]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(button("Download")).toBeTruthy();
+    expect(row("notes.txt").draggable).toBe(false);
+
+    fireEvent.keyDown(window, { key: "F2" });
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("saves the sorting the user picks and reloads", async () => {
+    loggedIn();
+    serve(mutations(), dir("/", root));
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+
+    fireEvent.click(screen.getByTitle("Sort by size"));
+
+    await vi.waitFor(() =>
+      expect(requested("/fb/api/resources/")).toHaveLength(2)
+    );
+    expect(changes).toEqual([
+      {
+        method: "PUT",
+        url: "/fb/api/users/1",
+        body: {
+          what: "user",
+          which: ["sorting"],
+          data: { id: 1, sorting: { by: "size", asc: true } },
+        },
+      },
+    ]);
+  });
+
+  it("switches the view and saves it", async () => {
+    loggedIn();
+    serve(mutations(), dir("/", root));
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+
+    fireEvent.click(button("Switch view"));
+
+    const grid = await screen.findByRole("listbox", { name: "Files" });
+    expect(within(grid).getAllByRole("option")).toHaveLength(4);
+    expect(useAuthStore.getState().user?.viewMode).toBe("mosaic");
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    expect(changes[0].body).toEqual({
+      what: "user",
+      which: ["viewMode"],
+      data: { id: 1, viewMode: "mosaic" },
+    });
+
+    fireEvent.click(within(grid).getByText("docs"), { detail: 1 });
+    expect(
+      screen
+        .getByText("docs")
+        .closest('[role="option"]')!
+        .getAttribute("aria-selected")
+    ).toBe("true");
   });
 });
 

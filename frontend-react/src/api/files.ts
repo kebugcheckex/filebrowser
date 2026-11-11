@@ -1,7 +1,8 @@
 // Copied from frontend/src/api/files.ts. fetch is the same apart from the 202
-// check, download is reworked for one file, and post takes an AbortSignal
-// (see below). The rest of that module comes over with the features that use
-// it. Keep the copies in step.
+// check, download is split into one file (download) and archives
+// (downloadArchive), post takes an AbortSignal (see below), and moveCopy
+// leaves closing the dialog to the caller. The rest of that module comes over
+// with the features that use it. Keep the copies in step.
 import { useAuthStore } from "@/stores/auth";
 import { baseURL } from "@/utils/constants";
 import { isEncodableResponse, makeRawResource } from "@/utils/encodings";
@@ -97,6 +98,94 @@ export async function download(url: string, name: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
+}
+
+/** The archive formats the raw handler builds, see http/raw.go. */
+export type ArchiveFormat =
+  | "zip"
+  | "tar"
+  | "targz"
+  | "tarbz2"
+  | "tarxz"
+  | "tarlz4"
+  | "tarsz"
+  | "tarbr"
+  | "tarzst";
+
+/**
+ * Downloads `urls` (`/files/...` URLs from a listing) as one archive. A single
+ * folder is archived on its own path; several items go in the files
+ * parameter, which the server splits on "," and unescapes one by one.
+ *
+ * There is no check first as for one file: a request would make the server
+ * build the archive. The callers offer it only with the download permission.
+ */
+export function downloadArchive(format: ArchiveFormat, ...urls: string[]) {
+  let url = `${baseURL}/api/raw`;
+
+  if (urls.length === 1) {
+    url += removePrefix(urls[0]) + "?";
+  } else {
+    const arg = urls.map((file) => removePrefix(file)).join(",");
+    url += `/?files=${encodeURIComponent(arg)}&`;
+  }
+
+  url += `algo=${format}`;
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+async function resourceAction(url: string, method: ApiMethod) {
+  url = removePrefix(url);
+  return fetchURL(`/api/resources${url}`, { method });
+}
+
+export async function remove(url: string) {
+  return resourceAction(url, "DELETE");
+}
+
+/** One item to copy or move: both URLs are encoded `/files/...` URLs. */
+export interface MoveCopyItem {
+  from: string;
+  to: string;
+  /** Overrides the overwrite and rename arguments for this item. */
+  overwrite?: boolean;
+  rename?: boolean;
+}
+
+function moveCopy(
+  items: MoveCopyItem[],
+  copy = false,
+  overwrite = false,
+  rename = false
+) {
+  const promises = [];
+
+  for (const item of items) {
+    const from = item.from;
+    const to = encodeURIComponent(removePrefix(item.to ?? ""));
+    const finalOverwrite =
+      item.overwrite == undefined ? overwrite : item.overwrite;
+    const finalRename = item.rename == undefined ? rename : item.rename;
+    const url = `${from}?action=${
+      copy ? "copy" : "rename"
+    }&destination=${to}&override=${finalOverwrite}&rename=${finalRename}`;
+    promises.push(resourceAction(url, "PATCH"));
+  }
+  return Promise.all(promises);
+}
+
+export function move(items: MoveCopyItem[], overwrite = false, rename = false) {
+  return moveCopy(items, false, overwrite, rename);
+}
+
+export function copy(items: MoveCopyItem[], overwrite = false, rename = false) {
+  return moveCopy(items, true, overwrite, rename);
 }
 
 export async function fetchAll(url: string): Promise<RecursiveEntry[]> {

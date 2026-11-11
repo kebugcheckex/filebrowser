@@ -290,3 +290,28 @@ export function applyResolution(
   });
   return kept;
 }
+
+/**
+ * Applies the choices from the conflict dialog to a copy or move, as Copy.vue
+ * and Move.vue do:
+ *  - both kept: copy or move with a number added to the name,
+ *  - only the origin kept: overwrite the destination,
+ *  - only the destination kept (or neither): leave the item where it is.
+ */
+export function resolveTransfer<
+  T extends { overwrite?: boolean; rename?: boolean },
+>(items: T[], result: ConflictingResource[]): T[] {
+  const decisions = new Map(result.map((item) => [item.index, item.checked]));
+  const kept: T[] = [];
+  items.forEach((item, index) => {
+    const checked = decisions.get(index);
+    if (checked === undefined) {
+      kept.push(item);
+    } else if (checked.length === 2) {
+      kept.push({ ...item, rename: true });
+    } else if (checked.length === 1 && checked[0] === "origin") {
+      kept.push({ ...item, overwrite: true });
+    }
+  });
+  return kept;
+}
