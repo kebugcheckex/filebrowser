@@ -40,6 +40,8 @@ const resolve = {
 // https://vite.dev/config/
 export default defineConfig(({ command }) => {
   if (command === "serve") {
+    // host:port of the Go backend that /api is proxied to.
+    const backend = process.env.FB_BACKEND ?? "127.0.0.1:8080";
     return {
       plugins,
       resolve,
@@ -49,10 +51,10 @@ export default defineConfig(({ command }) => {
         fs: { allow: [path.resolve(import.meta.dirname, "..")] },
         proxy: {
           "/api/command": {
-            target: "ws://127.0.0.1:8080",
+            target: `ws://${backend}`,
             ws: true,
           },
-          "/api": "http://127.0.0.1:8080",
+          "/api": `http://${backend}`,
         },
       },
     };
