@@ -21,7 +21,17 @@ import (
 	"github.com/filebrowser/filebrowser/v2/version"
 )
 
-func handleWithStaticData(w http.ResponseWriter, _ *http.Request, d *data, fSys fs.FS, file, contentType string) (int, error) {
+// ReactUIPrefix is the path, relative to the BaseURL, under which the React UI
+// is served while it coexists with the Vue UI at the root path.
+const ReactUIPrefix = "/v2"
+
+// isUnderUIPrefix reports whether urlPath is the UI prefix itself or a path
+// below it. It never matches when prefix is empty.
+func isUnderUIPrefix(urlPath, prefix string) bool {
+	return prefix != "" && (urlPath == prefix || strings.HasPrefix(urlPath, prefix+"/"))
+}
+
+func handleWithStaticData(w http.ResponseWriter, _ *http.Request, d *data, fSys fs.FS, uiPrefix, file, contentType string) (int, error) {
 	w.Header().Set("Content-Type", contentType)
 
 	auther, err := d.store.Auth.Get(d.settings.AuthMethod)
@@ -36,7 +46,8 @@ func handleWithStaticData(w http.ResponseWriter, _ *http.Request, d *data, fSys 
 		"Color":                 d.settings.Branding.Color,
 		"BaseURL":               d.server.BaseURL,
 		"Version":               version.Version,
-		"StaticURL":             path.Join(d.server.BaseURL, "/static"),
+		"StaticURL":             path.Join(d.server.BaseURL, uiPrefix, "/static"),
+		"UIBaseURL":             path.Join(d.server.BaseURL, uiPrefix),
 		"Signup":                d.settings.Signup,
 		"NoAuth":                d.settings.AuthMethod == auth.MethodNoAuth,
 		"AuthMethod":            d.settings.AuthMethod,
@@ -103,14 +114,18 @@ func handleWithStaticData(w http.ResponseWriter, _ *http.Request, d *data, fSys 
 	return 0, nil
 }
 
-func getStaticHandlers(store *storage.Storage, server *settings.Server, assetsFs fs.FS) (index, static http.Handler) {
+// getStaticHandlers returns the index and static handlers for one UI. uiPrefix
+// is "" for the UI served at the root path, or a path such as ReactUIPrefix for
+// a UI served below it. The static handler expects requests under
+// uiPrefix + "/static/".
+func getStaticHandlers(store *storage.Storage, server *settings.Server, assetsFs fs.FS, uiPrefix string) (index, static http.Handler) {
 	index = handle(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
 		if r.Method != http.MethodGet {
 			return http.StatusNotFound, nil
 		}
 
 		w.Header().Set("x-xss-protection", "1; mode=block")
-		return handleWithStaticData(w, r, d, assetsFs, "public/index.html", "text/html; charset=utf-8")
+		return handleWithStaticData(w, r, d, assetsFs, uiPrefix, "public/index.html", "text/html; charset=utf-8")
 	}, "", store, server)
 
 	static = handle(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
@@ -175,7 +190,7 @@ func getStaticHandlers(store *storage.Storage, server *settings.Server, assetsFs
 		}
 
 		return 0, nil
-	}, "/static/", store, server)
+	}, uiPrefix+"/static/", store, server)
 
 	return index, static
 }

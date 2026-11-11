@@ -1,0 +1,7 @@
+# Ignore artifacts:
+dist
+pnpm-lock.yaml
+
+# Go html/template documents kept in sync with frontend/:
+index.html
+public/index.html
