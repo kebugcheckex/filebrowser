@@ -8,6 +8,7 @@ import { useAuthStore } from "@/stores/auth";
 import { initAuth } from "@/utils/auth";
 import { setNavigate } from "@/utils/navigation";
 import ErrorPage from "@/views/ErrorPage";
+import Files from "@/views/Files";
 import Layout from "@/views/Layout";
 import Loading from "@/views/Loading";
 import Login from "@/views/Login";
@@ -136,7 +137,7 @@ export function appRoutes(basename: string): RouteObject[] {
           children: [
             {
               path: "files/*",
-              element: <NotYetAvailable />,
+              element: <Files />,
               handle: { title: "files.files" } satisfies RouteHandle,
             },
             {

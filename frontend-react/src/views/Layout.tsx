@@ -1,6 +1,7 @@
 import Box from "@mui/material/Box";
 import { Outlet } from "react-router";
 import HeaderBar from "@/components/HeaderBar";
+import Notifications from "@/components/Notifications";
 
 export default function Layout() {
   return (
@@ -9,6 +10,7 @@ export default function Layout() {
       <Box component="main" sx={{ flex: 1 }}>
         <Outlet />
       </Box>
+      <Notifications />
     </Box>
   );
 }

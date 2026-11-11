@@ -9,6 +9,7 @@ import { routerBasename } from "@/config";
 import { createAppRouter, relativeLocation, safeRedirect } from "@/router";
 import { useAuthStore } from "@/stores/auth";
 import { makeToken } from "@/test/jwt";
+import { withEmptyListings } from "@/test/resources";
 
 // A server started with --baseURL /filebrowser serves this UI under
 // /filebrowser/v2 and its API under /filebrowser/api.
@@ -24,9 +25,12 @@ type FetchHandler = (url: string, init: RequestInit) => Response;
 
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 
+// Directory listings come back empty, so a files page reads "It feels lonely
+// here...".
 function mockFetch(handler: FetchHandler) {
+  const withListings = withEmptyListings(handler, "/filebrowser");
   fetchMock = vi.fn<typeof fetch>(async (input, init) =>
-    handler(String(input), init ?? {})
+    withListings(String(input), init ?? {})
   );
   vi.stubGlobal("fetch", fetchMock);
 }
@@ -46,6 +50,8 @@ async function boot(path: string) {
   render(<RouterProvider router={router} />);
   return router;
 }
+
+const emptyListing = "It feels lonely here...";
 
 const where = () => window.location.pathname + window.location.search;
 
@@ -123,7 +129,7 @@ describe("routing under the /filebrowser/v2 basename", () => {
 
     await submitLogin("alice", "secret");
 
-    expect(await screen.findByText("Signed in as alice.")).toBeTruthy();
+    expect(await screen.findByText(emptyListing)).toBeTruthy();
     expect(where()).toBe("/filebrowser/v2/files/a%20b/");
     expect(fetchMock).toHaveBeenCalledWith(
       "/filebrowser/api/login",
@@ -138,7 +144,7 @@ describe("routing under the /filebrowser/v2 basename", () => {
     );
     expect(localStorage.getItem("jwt")).toBe(token);
     expect(document.cookie).toContain(`auth=${token}`);
-    expect(document.title).toBe("Files - File Browser");
+    expect(document.title).toBe("a b - Files - File Browser");
   });
 
   it("does not follow a redirect that leaves the UI", async () => {
@@ -149,7 +155,7 @@ describe("routing under the /filebrowser/v2 basename", () => {
 
     await submitLogin("alice", "secret");
 
-    expect(await screen.findByText("Signed in as alice.")).toBeTruthy();
+    expect(await screen.findByText(emptyListing)).toBeTruthy();
     expect(where()).toBe("/filebrowser/v2/files/");
   });
 
@@ -177,7 +183,7 @@ describe("routing under the /filebrowser/v2 basename", () => {
 
     await boot("/filebrowser/v2/login");
 
-    expect(await screen.findByText("Signed in as renewed.")).toBeTruthy();
+    expect(await screen.findByText(emptyListing)).toBeTruthy();
     expect(where()).toBe("/filebrowser/v2/files/");
     expect(useAuthStore.getState().jwt).toBe(renewed);
   });
@@ -235,7 +241,7 @@ describe("routing under the /filebrowser/v2 basename", () => {
 
     await boot(path);
 
-    expect(await screen.findByText("Signed in as alice.")).toBeTruthy();
+    expect(await screen.findByText(emptyListing)).toBeTruthy();
     expect(where()).toBe(want);
   });
 
@@ -259,7 +265,7 @@ describe("routing under the /filebrowser/v2 basename", () => {
       loginReturns(makeToken({}, 60));
       await boot("/filebrowser/v2/login");
       await submitLogin("alice", "secret");
-      expect(await screen.findByText("Signed in as alice.")).toBeTruthy();
+      expect(await screen.findByText(emptyListing)).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(61_000);

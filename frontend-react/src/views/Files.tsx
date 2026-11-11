@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState } from "react";
+import Box from "@mui/material/Box";
+import CircularProgress from "@mui/material/CircularProgress";
+import Fade from "@mui/material/Fade";
+import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
+import { files as api } from "@/api";
+import { StatusError } from "@/api/utils";
+import FilesToolbar, {
+  ActionSlotProvider,
+} from "@/components/files/FilesToolbar";
+import { name } from "@/utils/constants";
+import ErrorPage from "@/views/ErrorPage";
+import FileDetails from "@/views/files/FileDetails";
+import FileListing from "@/views/files/FileListing";
+import { previousChild } from "@/views/files/preselect";
+
+interface Loaded {
+  /** The location the result belongs to. */
+  path: string;
+  req: Resource | null;
+  error: Error | null;
+  /** Index of the item to select once the listing shows, or -1. */
+  preselect: number;
+}
+
+export default function Files() {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const pathname = location.pathname;
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const previous = useRef<Resource | null>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    // A new location cancels the request for the previous one.
+    const controller = new AbortController();
+    api.fetch(pathname, controller.signal).then(
+      (req) => {
+        const preselect = previousChild(req, previous.current);
+        previous.current = req;
+        setLoaded({ path: pathname, req, error: null, preselect });
+      },
+      (error: unknown) => {
+        if (error instanceof StatusError && error.is_canceled) return;
+        setLoaded({
+          path: pathname,
+          req: null,
+          error: error instanceof Error ? error : new Error(String(error)),
+          preselect: -1,
+        });
+      }
+    );
+    return () => controller.abort();
+  }, [pathname]);
+
+  const current = loaded?.path === pathname ? loaded : null;
+  const req = current?.req ?? null;
+
+  useEffect(() => {
+    if (req !== null) {
+      document.title = `${req.name || t("sidebar.myFiles")} - ${t("files.files")} - ${name}`;
+    }
+  }, [req, t]);
+
+  let content;
+  if (current === null) {
+    content = <FilesLoading />;
+  } else if (req === null) {
+    const status =
+      current.error instanceof StatusError ? current.error.status : undefined;
+    content = <ErrorPage errorCode={status} />;
+  } else if (req.isDir) {
+    content = (
+      <FileListing key={req.url} req={req} preselect={current.preselect} />
+    );
+  } else {
+    content = <FileDetails key={req.url} req={req} />;
+  }
+
+  return (
+    <ActionSlotProvider value={actionSlot}>
+      <FilesToolbar slotRef={setActionSlot} />
+      {content}
+    </ActionSlotProvider>
+  );
+}
+
+function FilesLoading() {
+  const { t } = useTranslation();
+  // Shown only when loading takes a moment, so fast loads do not flash.
+  return (
+    <Fade in style={{ transitionDelay: "300ms" }}>
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 2,
+          mt: 8,
+          color: "text.secondary",
+        }}
+      >
+        <CircularProgress />
+        <Typography>{t("files.loading")}</Typography>
+      </Box>
+    </Fade>
+  );
+}
