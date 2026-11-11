@@ -22,3 +22,12 @@ export function humanTime(modified: string, dateFormat: boolean) {
 export function fullTime(modified: string) {
   return dayjs(modified).format("LLL");
 }
+
+/** hh:mm:ss, or --:--:-- while the rate is unknown. */
+export function formatEta(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "--:--:--";
+  const total = Math.round(seconds);
+  return [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}

@@ -10,6 +10,7 @@ import { StatusError } from "@/api/utils";
 import FilesToolbar, {
   ActionSlotProvider,
 } from "@/components/files/FilesToolbar";
+import { useUploadStore } from "@/stores/upload";
 import { name } from "@/utils/constants";
 import ErrorPage from "@/views/ErrorPage";
 import FileDetails from "@/views/files/FileDetails";
@@ -23,6 +24,8 @@ interface Loaded {
   error: Error | null;
   /** Index of the item to select once the listing shows, or -1. */
   preselect: number;
+  /** The upload batches finished when it loaded, see below. */
+  uploads: number;
 }
 
 export default function Files() {
@@ -32,6 +35,9 @@ export default function Files() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const previous = useRef<Resource | null>(null);
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
+  // Reload when an upload batch ends, like fileStore.reload in the Vue UI.
+  // The old listing stays until the new one arrives.
+  const uploads = useUploadStore((state) => state.finished);
 
   useEffect(() => {
     // A new location cancels the request for the previous one.
@@ -40,7 +46,7 @@ export default function Files() {
       (req) => {
         const preselect = previousChild(req, previous.current);
         previous.current = req;
-        setLoaded({ path: pathname, req, error: null, preselect });
+        setLoaded({ path: pathname, req, error: null, preselect, uploads });
       },
       (error: unknown) => {
         if (error instanceof StatusError && error.is_canceled) return;
@@ -49,11 +55,12 @@ export default function Files() {
           req: null,
           error: error instanceof Error ? error : new Error(String(error)),
           preselect: -1,
+          uploads,
         });
       }
     );
     return () => controller.abort();
-  }, [pathname]);
+  }, [pathname, uploads]);
 
   const current = loaded?.path === pathname ? loaded : null;
   const req = current?.req ?? null;
@@ -72,8 +79,14 @@ export default function Files() {
       current.error instanceof StatusError ? current.error.status : undefined;
     content = <ErrorPage errorCode={status} />;
   } else if (req.isDir) {
+    // A reload starts a fresh listing, because the selection holds indexes
+    // into the old items.
     content = (
-      <FileListing key={req.url} req={req} preselect={current.preselect} />
+      <FileListing
+        key={`${req.url}#${current.uploads}`}
+        req={req}
+        preselect={current.preselect}
+      />
     );
   } else {
     content = <FileDetails key={req.url} req={req} />;

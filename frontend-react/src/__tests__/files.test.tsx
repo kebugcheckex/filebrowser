@@ -6,8 +6,10 @@ import "@/i18n";
 import { createAppRouter } from "@/router";
 import { useAuthStore } from "@/stores/auth";
 import { useNotificationStore } from "@/stores/notifications";
+import { abortUploads, useUploadStore } from "@/stores/upload";
 import { makeToken } from "@/test/jwt";
 import { dirListing, type ItemSpec } from "@/test/resources";
+import { FakeXHR } from "@/test/xhr";
 import { breadcrumbItems } from "@/utils/breadcrumbs";
 
 // A server started with --baseURL /fb: this UI at /fb/v2, the API at /fb/api.
@@ -18,6 +20,14 @@ vi.hoisted(() => {
     StaticURL: "/fb/v2/static",
   });
 });
+
+// Without TUS, uploads go through the resources API on XMLHttpRequest, which
+// FakeXHR stands in for.
+vi.mock("tus-js-client", () => ({
+  isSupported: false,
+  Upload: class {},
+  DetailedError: class extends Error {},
+}));
 
 type Handler = (
   url: string,
@@ -93,6 +103,7 @@ beforeEach(() => {
     return new Response("unexpected request", { status: 500 });
   });
   vi.stubGlobal("fetch", fetchMock);
+  FakeXHR.install();
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
     this: HTMLAnchorElement
   ) {
@@ -359,5 +370,204 @@ describe("the file listing", () => {
 
     await vi.waitFor(() => expect(clicked).toHaveLength(1));
     expect(clicked[0].getAttribute("href")).toBe("/fb/api/raw/report.pdf");
+  });
+});
+
+const recursive = (path: string, entries: ItemSpec[] = []): Handler =>
+  resource(`/recursive${encodeURI(path)}`, () =>
+    Response.json(
+      entries.map((item) => ({
+        path: path + item.name,
+        name: item.name,
+        size: item.size ?? 0,
+        modified: "2026-01-02T03:04:05Z",
+        isDir: item.isDir ?? false,
+      }))
+    )
+  );
+
+const pick = (...files: File[]) =>
+  fireEvent.change(screen.getByTestId("upload-files"), {
+    target: { files },
+  });
+
+/** A drag from outside the page, carrying the given files. */
+const dragOf = (...files: File[]) => ({
+  dataTransfer: { types: ["Files"], files, items: undefined },
+});
+
+describe("uploading", () => {
+  afterEach(() => {
+    // An unfinished batch would leak into the next test.
+    abortUploads();
+  });
+
+  it("offers no upload without the create permission", async () => {
+    loggedIn({ create: false });
+    serve(dir("/", root));
+    await boot("/fb/v2/files/");
+
+    expect(await screen.findByText("docs")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
+  });
+
+  it("uploads picked files, shows the progress and reloads the listing", async () => {
+    loggedIn();
+    serve(dir("/", root), recursive("/", root));
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+    const finished = useUploadStore.getState().finished;
+
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Folder" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+    const file = new File(["hello"], "new file#1.txt");
+    pick(file);
+
+    await vi.waitFor(() => expect(FakeXHR.requests).toHaveLength(1));
+    const [xhr] = FakeXHR.requests;
+    expect(xhr.method).toBe("POST");
+    expect(xhr.url).toBe("/fb/api/resources/new%20file%231.txt?override=false");
+    expect(xhr.body).toBe(file);
+    const panel = await screen.findByRole("region", { name: "Upload" });
+    expect(within(panel).getByText("Uploading 1 files...")).toBeTruthy();
+
+    act(() => xhr.respond(200));
+
+    await vi.waitFor(() =>
+      expect(useUploadStore.getState().finished).toBe(finished + 1)
+    );
+    await vi.waitFor(() =>
+      expect(requested("/fb/api/resources/")).toHaveLength(2)
+    );
+    expect(screen.queryByRole("region", { name: "Upload" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("asks about files that exist and replaces them when told to", async () => {
+    loggedIn();
+    serve(dir("/", root), recursive("/", root));
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+
+    pick(new File(["new"], "notes.txt"), new File(["x"], "fresh.txt"));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "The destination folder there are 1 files with same name."
+      )
+    ).toBeTruthy();
+    // An upload cannot keep both versions.
+    expect(
+      within(dialog).queryByText("Rename all files (create a copy)")
+    ).toBeNull();
+    expect(FakeXHR.requests).toHaveLength(0);
+
+    fireEvent.click(
+      within(dialog).getByText("Replace all files in destination folder")
+    );
+
+    await vi.waitFor(() => expect(FakeXHR.requests).toHaveLength(2));
+    expect(FakeXHR.requests.map((xhr) => xhr.url).sort()).toEqual([
+      "/fb/api/resources/fresh.txt?override=false",
+      "/fb/api/resources/notes.txt?override=true",
+    ]);
+    for (const xhr of FakeXHR.requests) act(() => xhr.respond(200));
+  });
+
+  it("skips the files that exist when told to", async () => {
+    loggedIn();
+    serve(dir("/", root), recursive("/", root));
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+
+    pick(new File(["new"], "notes.txt"));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByText(
+        "Skip all conflicting files"
+      )
+    );
+
+    // Nothing is left to send, so nothing changed to reload.
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(FakeXHR.requests).toHaveLength(0);
+    expect(useUploadStore.getState().pending).toBe(0);
+    expect(requested("/fb/api/resources/")).toHaveLength(1);
+  });
+
+  it("uploads files dropped on a folder into that folder", async () => {
+    loggedIn();
+    serve(dir("/", root), dir("/docs/"), recursive("/docs/"));
+    await boot("/fb/v2/files/");
+    const target = await screen.findByText("docs");
+    const file = new File(["x"], "dropped.txt");
+
+    fireEvent.dragEnter(target, dragOf(file));
+    fireEvent.dragOver(target, dragOf(file));
+    expect(
+      screen.getByText("Drop files to upload them here: docs")
+    ).toBeTruthy();
+    // Highlighted as the target, without selecting it.
+    expect(row("docs").classList.contains("Mui-selected")).toBe(true);
+    expect(getComputedStyle(row("notes.txt")).opacity).toBe("0.5");
+
+    fireEvent.drop(target, dragOf(file));
+
+    expect(screen.queryByText(/Drop files to upload them here/)).toBeNull();
+    await vi.waitFor(() => expect(FakeXHR.requests).toHaveLength(1));
+    expect(FakeXHR.requests[0].url).toBe(
+      "/fb/api/resources/docs/dropped.txt?override=false"
+    );
+    expect(requested("/fb/api/resources/docs/")).toHaveLength(1);
+    act(() => FakeXHR.requests[0].respond(200));
+  });
+
+  it("uploads files dropped beside the rows into the current folder", async () => {
+    loggedIn();
+    serve(dir("/", root), recursive("/", root));
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+    const file = new File(["x"], "dropped.txt");
+
+    fireEvent.dragEnter(document.body, dragOf(file));
+    fireEvent.dragOver(document.body, dragOf(file));
+    expect(screen.getByText("Drop files to upload them here")).toBeTruthy();
+    fireEvent.drop(document.body, dragOf(file));
+
+    await vi.waitFor(() => expect(FakeXHR.requests).toHaveLength(1));
+    expect(FakeXHR.requests[0].url).toBe(
+      "/fb/api/resources/dropped.txt?override=false"
+    );
+    act(() => FakeXHR.requests[0].respond(200));
+  });
+
+  it("aborts the uploads after asking", async () => {
+    loggedIn();
+    serve(dir("/", root), recursive("/", root));
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+
+    pick(new File(["x"], "big.bin"));
+    const panel = await screen.findByRole("region", { name: "Upload" });
+    await vi.waitFor(() => expect(FakeXHR.requests).toHaveLength(1));
+
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Abort upload" })
+    );
+    const confirm = await screen.findByRole("dialog");
+    expect(
+      within(confirm).getByText("Are you sure you wish to abort?")
+    ).toBeTruthy();
+    fireEvent.click(within(confirm).getByRole("button", { name: "OK" }));
+
+    expect(FakeXHR.requests[0].aborted).toBe(true);
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Upload" })).toBeNull()
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

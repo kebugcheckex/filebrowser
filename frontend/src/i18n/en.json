@@ -63,7 +63,11 @@
     "downloadSelected": "Download Selected"
   },
   "upload": {
-    "abortUpload": "Are you sure you wish to abort?"
+    "abortUpload": "Are you sure you wish to abort?",
+    "abort": "Abort upload",
+    "toggleList": "Toggle file upload list",
+    "remaining": "{time} remaining",
+    "dropHere": "Drop files to upload them here"
   },
   "errors": {
     "forbidden": "You don't have permissions to access this.",
