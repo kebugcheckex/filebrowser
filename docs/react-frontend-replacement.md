@@ -1,0 +1,251 @@
+# React Frontend Replacement for File Browser
+
+| | |
+| --- | --- |
+| Author | _unassigned_ |
+| Date | 2026-11-08, revised 2026-11-09 |
+| Status | Draft |
+| Module | `github.com/filebrowser/filebrowser/v2` |
+| Audience | Engineers working in this fork |
+
+## Overview
+
+File Browser ships as one Go binary. The UI is a Vue 3 app in `frontend/`, built with Vite and embedded at compile time (`frontend/assets.go`). This design adds a new React + Material UI app in a second Vite project, `frontend-react/`, and serves it **next to** the Vue UI from the same binary and the same port:
+
+- `<BaseURL>/` keeps serving the Vue UI, unchanged.
+- `<BaseURL>/v2/` serves the React UI.
+- `<BaseURL>/api/` is shared. The React app is just another client of the same API.
+
+Both dists are built by `task build` and the release job from the first commit, so every published binary and image has `/v2/`, and anyone can try it without rebuilding or restarting anything. The React app grows one feature at a time. Feature parity is not a goal of the early versions: whatever React lacks is still one URL away at `/`. When the maintainer decides React is good enough, a cutover commit moves React to `/` and Vue to `/v1/`. A later commit deletes Vue.
+
+## Motivation
+
+This is a personal fork, and the rewrite is a personal preference: the maintainer likes React + Material UI and wants to build the UI that way. The Vue UI is not broken. The rewrite is not justified by performance or maintainability, and it does not need to be. That has two consequences for the design:
+
+- The Vue UI must keep working the whole time, because it is the real product until React catches up.
+- Nothing forces a deadline or a parity bar. React can ship partial features and stay partial as long as Vue covers the rest.
+
+## Background
+
+These facts about the current tree drive the design.
+
+**Serving.** `cmd/root.go` calls `fs.Sub(frontend.Assets(), "dist")` and passes the result into `fbhttp.NewHandler`. `http/http.go` mounts `/api`, `/static`, and `/health`. Every other path goes to `r.NotFoundHandler`, which templates `public/index.html` (`http/static.go` `handleWithStaticData`, delimiters `[{[ ]}]`) and injects `window.FileBrowser` (name, color, `BaseURL`, `StaticURL`, auth method, `NoAuth`, `LoginPage`, `LogoutPage`, theme, thumbnails, exec, TUS settings, reCAPTCHA site key, and so on).
+
+**CSP gap.** The router middleware sets `Content-Security-Policy: default-src 'self'; style-src 'unsafe-inline'`. Gorilla mux applies middleware only to matched routes, so the SPA document (served by the not-found handler) has **no** CSP, while `/static/*` and `/api/*` do. The index depends on that gap: its inline boot script and its `blob:` manifest would be blocked by `default-src 'self'`.
+
+**Static files.** `/static/*` serves `.js` only through the sibling `.js.gz`. A `.js` file without a `.gz` returns 404. Other files go through `http.FileServer`. `img/*` and `custom.css` can be overridden from `Branding.Files`.
+
+**`BaseURL` does two jobs in the Vue app.** `frontend/src/utils/constants.ts` reads `window.FileBrowser.BaseURL`. The router uses it as the history base (`createWebHistory(baseURL)`), and every API, TUS, raw, public-share, and websocket URL is built from it (`api/utils.ts`, `api/files.ts`, `api/tus.ts`, `api/pub.ts`, `api/commands.ts`, `utils/auth.ts`). An app served under a prefix therefore needs a separate value for its router base.
+
+**Build and release.** `Taskfile.yml` `build` runs `build:frontend` (Vue) then `build:backend`. `scripts/build-image.sh` runs `task build`, and the Dockerfiles copy the prebuilt binary. The GitHub `release` job runs `task build:frontend` and then GoReleaser, which compiles `main.go` itself for each platform and embeds whatever `dist` is on disk. `frontend/dist/*` is gitignored except `dist/.gitkeep`, which keeps `//go:embed dist/*` legal on a clean tree.
+
+**Size of the Vue UI** (measured 2026-11-08): 58 SFCs and about 10k lines, 3.1k lines of TypeScript, 3k lines of CSS, and 33 locale catalogs with English as the Transifex source. `frontend/dist` is about 12 MB, mostly the `@vitejs/plugin-legacy` twins and brotli files that the handler never serves. There are no component or end-to-end tests. The unit tests cover pure upload and conflict helpers.
+
+## Product decisions
+
+These are settled:
+
+1. **Replacement, not a refactor.** A new React app. No mixed Vue/React runtime and no mechanical port of `.vue` files.
+2. **Side by side under different paths.** Vue at `/`, React at `/v2/`, one process, one port. No runtime flag and no second binary or image.
+3. **No parity bar.** React ships features incrementally. Users can switch between the two UIs at any time, because they share the API, the session, and the user settings.
+4. **No visual parity.** Material UI's components, theme, and defaults are the UI. The Vue CSS, class names, Roboto fonts, and the `custom.css` DOM contract are not carried over. The branding color maps to `palette.primary`.
+5. **Match API semantics, not pixels.** When React implements a feature, the Vue code is the behavioral reference for permissions, path encoding, share rules, and the fields it writes back.
+
+## Goals and non-goals
+
+**Goals**
+
+- One binary and one port serving both UIs. Vue stays at `/` until cutover.
+- Every build (`task build`, Docker images, and release artifacts) includes the React UI from the first commit.
+- `go test --race ./...` and `golangci-lint` stay green on a clean tree without building either frontend.
+- React dev works like Vue dev today: `go run .` plus a Vite dev server that proxies `/api`.
+- Heavy libraries (Ace, video.js, epubjs) load lazily.
+
+**Non-goals**
+
+- Pixel parity or `custom.css` support in the React UI.
+- Changing the Go API, BoltDB, auth methods, share enforcement, or TUS.
+- An end-to-end test framework.
+- Translating every locale before the React app is useful.
+- Making the auth cookie `HttpOnly` or moving the JWT into the query string.
+- Loading fonts or Ace from a CDN.
+
+## Proposed design
+
+### Serving both UIs
+
+```mermaid
+flowchart LR
+  req["GET request"] --> mux{"gorilla mux"}
+  mux -->|"/api/*"| api["API handlers (CSP)"]
+  mux -->|"/static/*"| vs["Vue static FS (CSP)"]
+  mux -->|"/v2/static/*"| rs["React static FS (CSP)"]
+  mux -->|"anything else"| nf{"NotFoundHandler<br/>path is /v2 or /v2/*?"}
+  nf -->|no| vi["Vue public/index.html<br/>StaticURL = BaseURL/static"]
+  nf -->|yes| ri["React public/index.html<br/>StaticURL = BaseURL/v2/static<br/>UIBaseURL = BaseURL/v2"]
+```
+
+**Go changes.**
+
+- `frontend-react/assets.go` (package `frontendreact`) embeds `dist/*`. `frontend-react/dist/.gitkeep` is committed so a clean tree compiles. The embed must live inside `frontend-react/`, because `//go:embed` cannot reach outside the package directory. Do not add a `//go:build !dev` tag to it.
+- `cmd/root.go` builds both `fs.FS` values and passes both to `fbhttp.NewHandler`.
+- `getStaticHandlers` takes a UI prefix (`""` or `"/v2"`). The index handler injects `StaticURL = path.Join(BaseURL, prefix, "/static")` and a new field, `UIBaseURL = path.Join(BaseURL, prefix)`. The static handler strips `prefix + "/static/"`. Everything else (branding `img/` override, `.js.gz` rule, template data) is shared.
+- `/v2/static` is a normal `PathPrefix` route, so it gets the router CSP, the same as `/static` today.
+- The React **index** is dispatched inside the existing `NotFoundHandler` by checking for `/v2` or a `/v2/` prefix. Do not register `/v2` as a mux route: a matched route gets the router CSP, which would block the inline boot script and the manifest blob. Keep both index documents on the same not-found path so their CSP behavior is the same.
+- If the React dist was not built (a local `go run .` on a clean tree), `/v2/` returns 404 from `fs.ReadFile`, like an unbuilt Vue UI does today. Release artifacts always have it.
+
+`UIBaseURL` is the router base. `BaseURL` keeps meaning "where the server lives", so the React app builds API, raw, TUS, and websocket URLs from `BaseURL` exactly as the copied Vue client does. Vue ignores `UIBaseURL` until cutover.
+
+**Shared state between the UIs.** Both apps run on the same origin. The `jwt` key in `localStorage` and the `auth` cookie (`Path=/`) are shared, so logging in to one UI logs in to both, and logging out of either logs out both. User settings (`sorting`, `viewMode`, `locale`, `singleClick`, and so on) are stored on the server, so React must write the same values Vue does. For example, `viewMode` stays `list`, `mosaic`, or `mosaic gallery`.
+
+**Links handed to other people** use the canonical paths. Share links stay `<BaseURL>/share/<hash>` (the copied `createURL`), not `/v2/share/...`. Before cutover they open in Vue. After cutover they open in React. A link should not depend on which UI created it.
+
+### Cutover and deletion
+
+Cutover is the maintainer's call, not a checklist. When it happens:
+
+1. **Cutover commit.** React moves to `/` and Vue moves to `/v1/`, using the same prefix mechanism. Vue needs one small edit: the router base reads `UIBaseURL` (falling back to `BaseURL`), and the manifest `start_url` in the template uses it too. `/v2` and `/v2/*` redirect (302) to the same path without the prefix, so bookmarks keep working. The title is `feat(frontend): serve the React UI at the root path` with **no `!`**, because `commit-and-tag-version` would otherwise bump `2.63.x` to `3.0.0`, and the API does not change. `www/docs/customization.md` says that `custom.css` applies only to the Vue UI at `/v1/`.
+2. **Soak.** Features React still lacks stay reachable at `/v1/`. A full rollback is reverting the cutover commit.
+3. **Deletion commit.** Delete `frontend/` and its CI jobs, the `/v1` routes, and the Vue embed. Move the locale catalogs to `frontend-react/src/i18n/` and update `transifex.yml` in the same commit. The `/v2` redirect stays, because it costs nothing.
+
+### Application stack
+
+| Concern | Choice | Note |
+| --- | --- | --- |
+| UI | React 19 | |
+| Bundler | Vite 8 | Same major as the Vue app, including `experimental.renderBuiltUrl` |
+| Routing | React Router 7, `createBrowserRouter` | `basename` is `window.FileBrowser.UIBaseURL`. Same paths as Vue (`/login`, `/files/*`, `/share/*`, `/settings/...`, `/403`, `/404`, `/500`, catch-all into `/files`), written as splat routes |
+| Components | `@mui/material` 9.x with Emotion | v9 is the current stable line. Icons come from per-icon imports |
+| State | Zustand | Small stores, added only when a feature needs one |
+| i18n | i18next + react-i18next | Reads `frontend/src/i18n/*.json` directly |
+| Dates | dayjs | Same plugins and locale files as the Vue app |
+
+Constraints on that stack (the "why" is under Security):
+
+- **Styling is Emotion runtime styles only.** Do not use Pigment CSS or an extracted global stylesheet. Do not use Google Fonts or self-hosted Roboto. The MUI system font stack is fine.
+- **One translation source.** Import `frontend/src/i18n/en.json` directly and add new strings to that file. Do not copy catalogs into `frontend-react/`, or Transifex will fork. The catalogs use single-brace placeholders (`{count}`), so configure i18next with `interpolation: { prefix: "{", suffix: "}", escapeValue: false }`. Because the import is outside the package, Vite dev needs `server.fs.allow` to include the repo root. A green `vite build` does not prove that dev works.
+- **Theme.** `createTheme` with `cssVariables` and light and dark `colorSchemes`. `window.FileBrowser.Theme` (`""`, `light`, or `dark`) maps to `system`, `light`, or `dark`. `Color` sets `palette.primary.main`.
+- **API client.** Copy the Vue API modules and the pure utilities (`api/*`, `utils/url.ts`, `utils/encodings.ts`, `utils/constants.ts`, the conflict helpers in `utils/upload.ts`, `types/*.d.ts`) into `frontend-react/src`. Replace the Pinia calls with a small session binding (get the JWT, handle a 401, handle a renewed token). Rewrite the stores, `i18n/index.ts`, `utils/theme.ts`, and all `.vue` and CSS files. Do not create a shared package yet. Port Vue fixes to the copies during coexistence.
+- **No `__vue__` drag-and-drop hack.** Drop targets get their destination `url` from the row's data.
+
+### Behavior to preserve when a feature lands
+
+This is a reference, not a gate. A feature does not have to exist in React. If it does, it follows these rules.
+
+- **Session.** JSON and hook auth show the login form. noauth and proxy auth (`LoginPage() == false`) boot with an empty `POST /api/login`. The JWT is kept in `localStorage` `jwt`, sent as `X-Auth`, and mirrored to the `auth=<jwt>; Path=/; SameSite=Strict` cookie written from JavaScript. `X-Renew-Token` triggers `/api/renew`. A failed renew throws but does not log out. A 401 logs out. Idle logout and `LogoutPage` behave as in `utils/auth.ts`.
+- **Paths.** Resource URLs are built with `removePrefix` and `encodePath`, as `files.fetch` and `pub.fetch` do. The client never joins paths against the user's scope and never resolves symlinks.
+- **Permissions.** Controls are hidden without the matching `perm.*`. The derived TypeScript flags (`copy`, `move`, `upload`, `shell`) are never sent back on `PUT /api/users`. Only the eight `users.Permissions` fields are sent, and the admin toggle sets exactly those.
+- **`202` from `/api/raw` and `/api/view`** means no download permission. Treat it as an error, not as an empty file or preview.
+- **Uploads and conflicts.** Use TUS when available, otherwise the `POST /api/resources` fallback. A `409` is not retried. Conflict preflight matches `checkConflict`: directories merge on upload, and the key is the raw name or path, never the encoded URL. After copy and move, follow `Copy.vue` and `Move.vue` (they differ).
+- **Shares.** The public browser uses only `/api/public/share`, `/api/public/dl`, and `/api/public/view`, with the password sent `encodeURIComponent`'d in `X-SHARE-PASSWORD`.
+- **Preview and edit.** The type switch matches `Files.vue` `currentView`. epubjs uses `requestCredentials: true`. TIFF-family images decode with `utif`. CSV larger than 5 MiB is not parsed. HTML opens in an iframe from `/api/view` with the `Editor.vue` sandbox. Markdown goes through DOMPurify. Ace modules are bundled and registered with `setModuleUrl`, never loaded from a CDN or from a runtime `basePath` (the `.js.gz` rule would 404 those files anyway).
+- **Shell.** The websocket is `/api/command` under `BaseURL` and authenticates with the cookie.
+- **Locales.** Copy `detectLocale` as it is, including its gaps (`sv` versus `sv-se.json`, no `ca` or `fa` branch), so that a stored `locale` means the same thing in both UIs. RTL applies to `ar` and `he`.
+
+### Build, dev, and CI
+
+- **Task.** Rename the current `build:frontend` to `build:frontend:vue`, add `build:frontend:react` (`pnpm install --frozen-lockfile && pnpm run build` in `frontend-react/`), and make `build:frontend` run both. `task build`, `scripts/build-image.sh`, and the release job keep calling the same task names and pick up React automatically.
+- **CI.** Add React lint and test jobs that mirror the Vue ones. The `build` and `release` jobs need `cache-dependency-path` to list both lockfiles. GoReleaser stays free of a Node `before` hook. The frontend build runs once before it, and the embed is the same for every platform.
+- **Vite config.** Copy the Vue `renderBuiltUrl` hook and the dev proxy (`/api`, plus `/api/command` as a websocket). The production template is `frontend-react/public/index.html`. It copies the Vue boot script and head (`window.FileBrowser`, `__prependStaticUrl`, manifest, favicon, reCAPTCHA script tag) without the `custom.css` link. `start_url` uses `UIBaseURL`. Use gzip-only compression (`vite-plugin-compression2`, `algorithms: ['gzip']`, keep the originals). Do not use `@vitejs/plugin-legacy`.
+- **Dev.** Run `go run .` and `pnpm --dir frontend-react dev`, then open the Vite URL. The dev `index.html` hardcodes `window.FileBrowser` with empty `BaseURL`, `UIBaseURL`, and `StaticURL`.
+
+### Binary size
+
+The first slice should add roughly 1 MB to the embed (React, React Router, tree-shaken MUI, Emotion, app code, gzip twins). A fairly complete React app with lazy Ace, video.js, and epubjs should be about 4–6 MB, so the coexistence binary embeds roughly 16–18 MB of frontend against about 12 MB today. After Vue is deleted, the embed should be smaller than today, because the legacy twins and brotli files go away. These are estimates. Measured after the scaffold commit (2026-11-10): `frontend-react/dist` is 656 KB (one 420 KB entry chunk plus its 133 KB gzip twin, the icons, and the template), against 12 MB for `frontend/dist`.
+
+### Testing
+
+- **Go.** A table test for the routing: `/files/a` gets the Vue index, `/v2/files/a` gets the React index with `UIBaseURL` set, `/static/x.js` and `/v2/static/x.js` come from their own FS, and the React index response has no CSP header. Use `fstest.MapFS` and no listening server.
+- **Unit.** Port the conflict and upload helper tests against the copied functions. Assert that `{count}` interpolation works.
+- **Component.** One Vitest + Testing Library + jsdom test in the first usable slice: an unauthenticated user is redirected to login, login succeeds, a mocked listing renders, and the download control follows `perm.download`. Also one router test with basename `/filebrowser/v2`.
+
+### Security
+
+The threat model does not change. The browser is untrusted. Scope, rules, share rebasing, and symlink policy are enforced in Go (`files.NewFs`, `ScopedFs`, `data.Check`, `http/public.go`). Serving React at `/v2/` exposes no new server capability: it is another client of the same authenticated API.
+
+- **Hiding a control is not enforcement.** A control the server rejects must show the error status and must not corrupt local state.
+- **No client-built paths.** Do not invent new path joiners. Building a path the API did not return, especially by joining a share hash with a filesystem path, is how earlier share and symlink advisories happened.
+- **Cookie semantics are load-bearing.** `window.open` downloads, the HTML view iframe, and the shell websocket authenticate with the JavaScript-readable `auth` cookie (the server reads the cookie only on GET). Inline file responses keep `script-src 'none'` (`http/raw.go`) for that reason. Do not make the cookie `HttpOnly` and do not put the token in a URL.
+- **CSP and styling.** The index currently has no CSP. If someone later puts the router policy on it, `style-src 'unsafe-inline'` still allows Emotion's `<style>` tags but blocks `<link rel="stylesheet">`, third-party fonts, and the inline boot script. Emotion-only styling keeps React compatible with that future. The video.js stylesheet from the lazy preview chunk is the one exception, and it is accepted. Do not change the CSP in this project.
+- **No external requests.** No CDN, fonts, or telemetry. "Report issue" style links stay behind `DisableExternal`.
+- **Markdown** goes through DOMPurify before `dangerouslySetInnerHTML`. HTML files render only through the sandboxed `/api/view` iframe, never through `srcdoc`.
+
+### Alternatives considered
+
+- **Runtime flag, one UI per process** (`--frontend=vue|react`, the previous draft of this doc). Rejected. Trying React means restarting the server and switching every user at once, and release images would carry an unbuilt React UI until cutover. Path-based serving lets both UIs run at the same time.
+- **Build-time switch** (embed either Vue or React). Rejected. Switching needs a rebuild, and it is impossible to use both.
+- **Second binary or image.** Rejected. Two artifacts to build, publish, and patch.
+- **In-place Vue rewrite, or Vue with a Material library.** Rejected. The point is to work in React + MUI.
+- **Pigment CSS or styled-components.** Rejected. Pigment extracts stylesheets (see CSP), and styled-components is not MUI's default engine.
+- **Redux Toolkit or plain context for app state.** Rejected. Too much machinery for a handful of stores, and context rerenders every consumer when selection or upload progress changes.
+
+### Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A behavior regression in a React feature (path encoding, permissions, TUS `409`, share URLs) | Copy the API client instead of rewriting it. Follow the behavior rules above. Vue stays available at `/` (later `/v1/`) |
+| The React index accidentally gets the router CSP and the boot script breaks | Dispatch it from `NotFoundHandler`. The Go routing test asserts that there is no CSP header |
+| Bugs fixed in the Vue API client are not ported to the copy | The copied surface is small. Port fixes in the same commit or the next one |
+| React writes user settings Vue does not understand | Write the same `which` fields and values as Vue while both UIs exist |
+| Translations fork | Import the catalogs from `frontend/src/i18n/`. Move them only in the deletion commit, together with `transifex.yml` |
+| Binary grows during coexistence | Lazy heavy libraries, gzip only, no legacy build. Measure in the first slice |
+| `custom.css` users find React unstyled | Documented at cutover. Vue at `/v1/` still honors it during the soak |
+
+### Open questions
+
+1. **Soak length** between cutover and deletion. Not fixed. The deletion commit waits for the maintainer.
+2. **Prefix name.** `/v2` is assumed here. It is one constant in Go and one in the template data, so it is cheap to change before the first release that ships it.
+
+## Plan
+
+Each item is one Conventional Commit on the default branch. Items 2–13 can each ship whenever they are ready, in any order the dependencies allow. Every commit leaves the Vue UI and `go test` working.
+
+```mermaid
+flowchart TD
+  c1["1 Scaffold, serve at /v2"] --> c2["2 Session and login"] --> c3["3 Listing and download"]
+  c3 --> c4["4 Upload"] --> c5["5 Copy, move, rename, delete"]
+  c3 --> c6["6 Search"]
+  c3 --> c7["7 Shares"]
+  c3 --> c8["8 Preview"] --> c9["9 Editor"]
+  c2 --> c10["10 Settings"]
+  c3 --> c11["11 Shell"]
+  c2 --> c12["12 Signup and reCAPTCHA"]
+  c3 --> c13["13 Locales and RTL"]
+  c3 -.->|"maintainer decides"| c14["14 Cutover: React at /, Vue at /v1"]
+  c14 --> c15["15 Delete Vue"]
+```
+
+1. **`feat(frontend): serve a React UI scaffold at /v2`**
+   `frontend-react/` Vite app (stack above), `assets.go`, `dist/.gitkeep`, and `public/index.html` with `UIBaseURL`. Go: the two-FS `NewHandler`, the prefix parameter on `getStaticHandlers`, `/v2/static`, `/v2` dispatch in `NotFoundHandler`, and the routing test. Taskfile `build:frontend` builds both UIs. CI adds the React lint and test jobs and the lockfile cache paths. The page shows `window.FileBrowser.Name` in an MUI shell. Record the dist size.
+2. **`feat(frontend-react): add the session client and login`**
+   Copied API client with the session binding. JSON login form, noauth/proxy boot, cookie and `localStorage`, renew, idle logout, `LogoutPage`. Routes and guards: a logged-in user on `/login` goes to `/files/`, auth-required routes redirect to `/login?redirect=`, admin routes redirect to `/403`. MUI theme from `Theme` and `Color`. English i18next with the interpolation test. Router test with the `/filebrowser/v2` basename.
+3. **`feat(frontend-react): list directories and download files`**
+   First usable version. Listing, breadcrumbs, navigation, single-file download (hidden without `perm.download`, `202` handled), error pages for 403/404/500, abort of an in-flight fetch on navigation. Component test.
+4. **`feat(frontend-react): upload files with TUS and conflict handling`**
+   Upload with TUS and the fallback, conflict dialog, drag-and-drop with the row `url`, ported helper tests.
+5. **`feat(frontend-react): copy, move, rename, and delete`**
+   File actions and their dialogs, multi-select, multi-file archive download, and the listing preferences that write user settings (sort, view mode, `singleClick`, date format).
+6. **`feat(frontend-react): stream search results`**
+   NDJSON search with abort.
+7. **`feat(frontend-react): add shares and the public share browser`**
+   Create, list, and delete shares, and the public `/share/*` route without the auth guard.
+8. **`feat(frontend-react): preview images, media, pdf, csv, and epub`**
+   Lazy chunks for video.js and epubjs, thumbnails per `EnableThumbs` and `ResizePreview`.
+9. **`feat(frontend-react): edit text and render HTML and Markdown`**
+   Ace bundled with `setModuleUrl`, Markdown and KaTeX with DOMPurify, sandboxed HTML view, save-or-discard prompt.
+10. **`feat(frontend-react): add profile, global, user, and command settings`**
+11. **`feat(frontend-react): add the command shell`**
+12. **`feat(frontend-react): support signup and reCAPTCHA`**
+13. **`feat(frontend-react): load all locales and RTL`**
+    `import.meta.glob` over `frontend/src/i18n/*.json`, the copied `detectLocale`, matching dayjs locales, and the RTL Emotion cache for `ar` and `he`.
+14. **`feat(frontend): serve the React UI at the root path`**
+    No `!`. React moves to `/`, Vue to `/v1/` (Vue router base and `start_url` read `UIBaseURL`), `/v2/*` redirects, the customization doc is updated.
+15. **`chore(frontend): remove the Vue UI`**
+    After the soak. Delete `frontend/`, the Vue CI jobs, and `/v1`. Move the catalogs and update `transifex.yml`, `Taskfile.yml`, and `AGENTS.md`. Rollback is `git revert`.
+
+## References
+
+- `cmd/root.go` (`fs.Sub`, `NewHandler`), `frontend/assets.go`.
+- `http/http.go` (router, CSP middleware, `NotFoundHandler`), `http/static.go` (`handleWithStaticData`, `getStaticHandlers`, `.js.gz` rule, branding overrides), `http/raw.go` (`202` without download permission, inline CSP), `http/auth.go` (token extractor), `http/public.go` (share rebase).
+- `frontend/src/utils/constants.ts`, `utils/auth.ts`, `api/*`, `router/index.ts`, `i18n/index.ts`, `views/Files.vue`, `views/files/*`, `components/prompts/Copy.vue`, `Move.vue`, `components/settings/Permissions.vue`, `views/settings/Profile.vue`.
+- `frontend/public/index.html`, `frontend/vite.config.ts`, `Taskfile.yml`, `.github/workflows/ci.yaml`, `.goreleaser.yml`, `scripts/build-image.sh`, `transifex.yml`.
