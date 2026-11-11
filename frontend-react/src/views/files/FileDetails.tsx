@@ -8,12 +8,14 @@ import Typography from "@mui/material/Typography";
 import DeleteIcon from "@mui/icons-material/Delete";
 import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
+import ShareIcon from "@mui/icons-material/Share";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { files as api } from "@/api";
 import DeleteDialog from "@/components/files/DeleteDialog";
 import FileIcon from "@/components/files/FileIcon";
 import RenameDialog from "@/components/files/RenameDialog";
+import ShareDialog from "@/components/files/ShareDialog";
 import { fullTime, humanSize, humanTime } from "@/components/files/format";
 import { useAuthStore } from "@/stores/auth";
 import { showError } from "@/stores/notifications";
@@ -22,7 +24,7 @@ import { removeLastDir } from "@/utils/url";
 
 /**
  * What a file shows until the React UI has the preview and the editor: its
- * name, size and date, the download, rename and delete, and a link to the
+ * name, size and date, the download, share, rename and delete, and a link to the
  * same file in the Vue UI. The link text is not translated because the page
  * goes away with them.
  */
@@ -33,7 +35,9 @@ export default function FileDetails({ req }: { req: Resource }) {
   const user = useAuthStore((state) => state.user);
   const vueURL = `${baseURL}${location.pathname}${location.search}`;
   const parent = removeLastDir(req.url) + "/";
-  const [prompt, setPrompt] = useState<"rename" | "delete" | null>(null);
+  const [prompt, setPrompt] = useState<"rename" | "delete" | "share" | null>(
+    null
+  );
   // The names next to the file, which a new name must not take.
   const [siblings, setSiblings] = useState<string[] | null>(null);
 
@@ -114,6 +118,15 @@ export default function FileDetails({ req }: { req: Resource }) {
               {t("buttons.download")}
             </Button>
           )}
+          {user?.perm.share && user.perm.download && (
+            <Button
+              variant="outlined"
+              startIcon={<ShareIcon />}
+              onClick={() => setPrompt("share")}
+            >
+              {t("buttons.share")}
+            </Button>
+          )}
           {user?.perm.rename && (
             <Button
               variant="outlined"
@@ -146,6 +159,9 @@ export default function FileDetails({ req }: { req: Resource }) {
           onConfirm={rename}
           onCancel={() => setPrompt(null)}
         />
+      )}
+      {prompt === "share" && (
+        <ShareDialog url={req.url} onClose={() => setPrompt(null)} />
       )}
       {prompt === "delete" && (
         <DeleteDialog

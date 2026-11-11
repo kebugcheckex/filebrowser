@@ -29,6 +29,7 @@ import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import GridViewIcon from "@mui/icons-material/GridView";
 import SearchIcon from "@mui/icons-material/Search";
 import SentimentDissatisfiedIcon from "@mui/icons-material/SentimentDissatisfied";
+import ShareIcon from "@mui/icons-material/Share";
 import ViewListIcon from "@mui/icons-material/ViewList";
 import ViewModuleIcon from "@mui/icons-material/ViewModule";
 import { useTranslation } from "react-i18next";
@@ -42,6 +43,7 @@ import FileIcon from "@/components/files/FileIcon";
 import NewFolderDialog from "@/components/files/NewFolderDialog";
 import RenameDialog from "@/components/files/RenameDialog";
 import SearchDialog from "@/components/files/SearchDialog";
+import ShareDialog from "@/components/files/ShareDialog";
 import UploadButton from "@/components/files/UploadButton";
 import { fullTime, humanSize, humanTime } from "@/components/files/format";
 import { useAuthStore } from "@/stores/auth";
@@ -53,6 +55,7 @@ import ListingActions, {
   type Action,
 } from "@/views/files/ListingActions";
 import { openFolder, reloadListing } from "@/views/files/navigation";
+import { clickSelection } from "@/views/files/selection";
 import {
   nextSorting,
   nextViewMode,
@@ -80,7 +83,14 @@ function orderItems(items: ResourceItem[]): ResourceItem[] {
 const hideOnPhone = { display: { xs: "none", sm: "table-cell" } };
 
 type Prompt =
-  "delete" | "rename" | "copy" | "move" | "download" | "newFolder" | "search";
+  | "delete"
+  | "rename"
+  | "copy"
+  | "move"
+  | "download"
+  | "newFolder"
+  | "search"
+  | "share";
 
 /** A key press meant for a field, a dialog or a menu, not the listing. */
 function isForSomethingElse(target: EventTarget | null): boolean {
@@ -336,6 +346,15 @@ export default function FileListing({
   };
 
   const actions: Action[] = [];
+  // The server shares only for users who may also download.
+  if (perm?.share && perm.download && selected.length === 1) {
+    actions.push({
+      id: "share",
+      label: t("buttons.share"),
+      icon: <ShareIcon />,
+      run: () => setPrompt("share"),
+    });
+  }
   if (perm?.rename && selected.length === 1) {
     actions.push({
       id: "rename",
@@ -494,8 +513,6 @@ export default function FileListing({
         : [...value, index]
     );
 
-  // ListingItem.vue: Ctrl or Cmd adds and removes, Shift selects the range
-  // from the first selected item, in the order shown.
   const onItemClick = (event: MouseEvent, item: ResourceItem) => {
     // detail counts the clicks or taps in a row, so a double tap opens on
     // touch screens too.
@@ -507,22 +524,14 @@ export default function FileListing({
       open(item);
       return;
     }
-    if (event.shiftKey && selected.length > 0) {
-      const anchor = selected[0];
-      const from = items.findIndex((i) => i.index === anchor);
-      const to = items.indexOf(item);
-      const range = items
-        .slice(Math.min(from, to), Math.max(from, to) + 1)
-        .map((i) => i.index)
-        .filter((index) => index !== anchor);
-      setSelected([anchor, ...range]);
-      return;
-    }
-    if (toggling) {
-      toggle(item.index);
-      return;
-    }
-    setSelected([item.index]);
+    setSelected(
+      clickSelection(
+        selected,
+        items.map((i) => i.index),
+        item.index,
+        { toggle: toggling, range: event.shiftKey }
+      )
+    );
   };
 
   const onItemKeyDown = (event: KeyboardEvent, item: ResourceItem) => {
@@ -700,6 +709,9 @@ export default function FileListing({
           onPick={downloadArchive}
           onCancel={() => setPrompt(null)}
         />
+      )}
+      {prompt === "share" && single !== undefined && (
+        <ShareDialog url={single.url} onClose={() => setPrompt(null)} />
       )}
       {prompt === "search" && (
         <SearchDialog base={req.url} onClose={() => setPrompt(null)} />

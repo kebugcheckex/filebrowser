@@ -841,6 +841,7 @@ describe("file actions", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent)
     ).toEqual([
+      "Share",
       "Rename",
       "Copy file",
       "Move file",

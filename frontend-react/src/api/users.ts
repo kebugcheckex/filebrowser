@@ -1,6 +1,10 @@
 // Copied from frontend/src/api/users.ts as far as the UI uses it. Keep the
 // copies in step.
-import { fetchURL } from "./utils";
+import { fetchJSON, fetchURL } from "./utils";
+
+export async function getAll() {
+  return fetchJSON<IUser[]>(`/api/users`, {});
+}
 
 /**
  * Saves the `which` fields of `user`. Send only the fields being changed:

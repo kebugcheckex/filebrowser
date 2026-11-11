@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
-import Fade from "@mui/material/Fade";
-import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { files as api } from "@/api";
 import { StatusError } from "@/api/utils";
+import FilesLoading from "@/components/files/FilesLoading";
 import FilesToolbar, {
   ActionSlotProvider,
 } from "@/components/files/FilesToolbar";
@@ -114,27 +111,5 @@ export default function Files() {
       <FilesToolbar slotRef={setActionSlot} />
       {content}
     </ActionSlotProvider>
-  );
-}
-
-function FilesLoading() {
-  const { t } = useTranslation();
-  // Shown only when loading takes a moment, so fast loads do not flash.
-  return (
-    <Fade in style={{ transitionDelay: "300ms" }}>
-      <Box
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 2,
-          mt: 8,
-          color: "text.secondary",
-        }}
-      >
-        <CircularProgress />
-        <Typography>{t("files.loading")}</Typography>
-      </Box>
-    </Fade>
   );
 }

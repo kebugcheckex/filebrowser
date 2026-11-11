@@ -14,6 +14,7 @@ import Loading from "@/views/Loading";
 import Login from "@/views/Login";
 import NotYetAvailable from "@/views/NotYetAvailable";
 import Root from "@/views/Root";
+import Shares from "@/views/settings/Shares";
 
 /** Route handle read by Root to set the document title. */
 export interface RouteHandle {
@@ -121,12 +122,16 @@ export function appRoutes(basename: string): RouteObject[] {
           handle: { title: "sidebar.login" } satisfies RouteHandle,
         },
         {
+          // No auth guard: the share is the credential. The browser is in
+          // its own chunk with the QR code library.
           path: "share/*",
           element: <Layout />,
           children: [
             {
               path: "*",
-              element: <NotYetAvailable />,
+              lazy: async () => ({
+                Component: (await import("@/views/Share")).default,
+              }),
               handle: { title: "buttons.share" } satisfies RouteHandle,
             },
           ],
@@ -145,7 +150,13 @@ export function appRoutes(basename: string): RouteObject[] {
               children: [
                 { index: true, loader: () => redirect("/settings/profile") },
                 settingsRoute("profile", "settings.profileSettings"),
-                settingsRoute("shares", "settings.shareManagement"),
+                {
+                  path: "shares",
+                  element: <Shares />,
+                  handle: {
+                    title: "settings.shareManagement",
+                  } satisfies RouteHandle,
+                },
                 settingsRoute("global", "settings.globalSettings", true),
                 settingsRoute("users", "settings.users", true),
                 settingsRoute("users/:id", "settings.user", true),

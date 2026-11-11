@@ -15,8 +15,11 @@ export const ActionSlotProvider = ActionSlot.Provider;
  */
 export default function FilesToolbar({
   slotRef,
+  base = "/files",
 }: {
   slotRef: (element: HTMLElement | null) => void;
+  /** Where the breadcrumbs start: /files, or /share/<hash> for a share. */
+  base?: string;
 }) {
   return (
     <Toolbar
@@ -29,7 +32,7 @@ export default function FilesToolbar({
       }}
     >
       <Box sx={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-        <Breadcrumbs base="/files" />
+        <Breadcrumbs base={base} />
       </Box>
       <Box ref={slotRef} sx={{ display: "flex", gap: 0.5 }} />
     </Toolbar>
