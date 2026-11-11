@@ -59,7 +59,8 @@ These are settled:
 - Every build (`task build`, Docker images, and release artifacts) includes the React UI from the first commit.
 - `go test --race ./...` and `golangci-lint` stay green on a clean tree without building either frontend.
 - React dev works like Vue dev today: `go run .` plus a Vite dev server that proxies `/api`.
-- Heavy libraries (Ace, video.js, epubjs) load lazily.
+- Show as many file types as a browser can render, well beyond what the Vue UI previews. This is the main functional expansion of the rewrite (item 8).
+- Heavy libraries (Ace, pdf.js, epubjs, three.js, the office parsers) load lazily, one chunk per viewer.
 
 **Non-goals**
 
@@ -138,7 +139,7 @@ This is a reference, not a gate. A feature does not have to exist in React. If i
 - **`202` from `/api/raw` and `/api/view`** means no download permission. Treat it as an error, not as an empty file or preview.
 - **Uploads and conflicts.** Use TUS when available, otherwise the `POST /api/resources` fallback. A `409` is not retried. Conflict preflight matches `checkConflict`: directories merge on upload, and the key is the raw name or path, never the encoded URL. After copy and move, follow `Copy.vue` and `Move.vue` (they differ). An upload conflict resolved with both versions checked is sent without overwrite and refused, as in `Upload.vue`. `FileListing.vue` overwrites the whole batch instead.
 - **Shares.** The public browser uses only `/api/public/share`, `/api/public/dl`, and `/api/public/view`, with the password sent `encodeURIComponent`'d in `X-SHARE-PASSWORD`.
-- **Preview and edit.** The type switch matches `Files.vue` `currentView`. epubjs uses `requestCredentials: true`. TIFF-family images decode with `utif`. CSV larger than 5 MiB is not parsed. HTML opens in an iframe from `/api/view` with the `Editor.vue` sandbox. Markdown goes through DOMPurify. Ace modules are bundled and registered with `setModuleUrl`, never loaded from a CDN or from a runtime `basePath` (the `.js.gz` rule would 404 those files anyway).
+- **Preview and edit.** Every type `Files.vue` `currentView` opens still opens, and item 8 adds more. epubjs uses `requestCredentials: true`. TIFF-family images decode with `utif`. CSV larger than 5 MiB is not parsed. HTML opens in an iframe from `/api/view` with the `Editor.vue` sandbox. Markdown goes through DOMPurify. Ace modules are bundled and registered with `setModuleUrl`, never loaded from a CDN or from a runtime `basePath` (the `.js.gz` rule would 404 those files anyway).
 - **Shell.** The websocket is `/api/command` under `BaseURL` and authenticates with the cookie.
 - **Locales.** Copy `detectLocale` as it is, including its gaps (`sv` versus `sv-se.json`, no `ca` or `fa` branch), so that a stored `locale` means the same thing in both UIs. RTL applies to `ar` and `he`.
 
@@ -151,7 +152,7 @@ This is a reference, not a gate. A feature does not have to exist in React. If i
 
 ### Binary size
 
-The first slice should add roughly 1 MB to the embed (React, React Router, tree-shaken MUI, Emotion, app code, gzip twins). A fairly complete React app with lazy Ace, video.js, and epubjs should be about 4–6 MB, so the coexistence binary embeds roughly 16–18 MB of frontend against about 12 MB today. After Vue is deleted, the embed should be smaller than today, because the legacy twins and brotli files go away. These are estimates. Measured after the scaffold commit (2026-11-10): `frontend-react/dist` is 656 KB (one 420 KB entry chunk plus its 133 KB gzip twin, the icons, and the template), against 12 MB for `frontend/dist`. After the listing commit (2026-11-10): 1 MB (a 690 KB entry chunk plus its 220 KB gzip twin). After the upload commit (2026-11-10): 1.2 MB (a 754 KB entry chunk plus its 239 KB gzip twin, and tus-js-client in a 60 KB chunk loaded on the first upload). After the file actions commit (2026-11-11): 1.2 MB (a 777 KB entry chunk plus its 246 KB gzip twin). After the search commit (2026-11-11): 1.2 MB (a 785 KB entry chunk plus its 248 KB gzip twin). After the shares commit (2026-11-11): 1.3 MB (a 796 KB entry chunk plus its 252 KB gzip twin, and the public share browser in a 25 KB route chunk). Route-level code splitting is due before the entry chunk grows much further.
+The first slice should add roughly 1 MB to the embed (React, React Router, tree-shaken MUI, Emotion, app code, gzip twins). A fairly complete React app with every viewer of item 8 should be about 8–10 MB (pdf.js with its worker, three.js, SheetJS, Ace, and epubjs are most of it), so the coexistence binary embeds roughly 20–22 MB of frontend against about 12 MB today. Every viewer is a lazy chunk, so the entry chunk does not grow with them, and each viewer commit records its chunk size. After Vue is deleted, the embed should be smaller than today, because the legacy twins and brotli files go away. These are estimates. Measured after the scaffold commit (2026-11-10): `frontend-react/dist` is 656 KB (one 420 KB entry chunk plus its 133 KB gzip twin, the icons, and the template), against 12 MB for `frontend/dist`. After the listing commit (2026-11-10): 1 MB (a 690 KB entry chunk plus its 220 KB gzip twin). After the upload commit (2026-11-10): 1.2 MB (a 754 KB entry chunk plus its 239 KB gzip twin, and tus-js-client in a 60 KB chunk loaded on the first upload). After the file actions commit (2026-11-11): 1.2 MB (a 777 KB entry chunk plus its 246 KB gzip twin). After the search commit (2026-11-11): 1.2 MB (a 785 KB entry chunk plus its 248 KB gzip twin). After the shares commit (2026-11-11): 1.3 MB (a 796 KB entry chunk plus its 252 KB gzip twin, and the public share browser in a 25 KB route chunk). Route-level code splitting is due before the entry chunk grows much further, and the viewers of item 8 are lazy from the start.
 
 ### Testing
 
@@ -166,7 +167,8 @@ The threat model does not change. The browser is untrusted. Scope, rules, share 
 - **Hiding a control is not enforcement.** A control the server rejects must show the error status and must not corrupt local state.
 - **No client-built paths.** Do not invent new path joiners. Building a path the API did not return, especially by joining a share hash with a filesystem path, is how earlier share and symlink advisories happened.
 - **Cookie semantics are load-bearing.** `window.open` downloads, the HTML view iframe, and the shell websocket authenticate with the JavaScript-readable `auth` cookie (the server reads the cookie only on GET). Inline file responses keep `script-src 'none'` (`http/raw.go`) for that reason. Do not make the cookie `HttpOnly` and do not put the token in a URL. The React download checks the raw response with a one-byte ranged `fetch` first, so a `202` or an error shows a message instead of a blank page, then clicks a `download` link that authenticates with the same cookie.
-- **CSP and styling.** The index currently has no CSP. If someone later puts the router policy on it, `style-src 'unsafe-inline'` still allows Emotion's `<style>` tags but blocks `<link rel="stylesheet">`, third-party fonts, and the inline boot script. Emotion-only styling keeps React compatible with that future. The video.js stylesheet from the lazy preview chunk is the one exception, and it is accepted. Do not change the CSP in this project.
+- **CSP and styling.** The index currently has no CSP. If someone later puts the router policy on it, `style-src 'unsafe-inline'` still allows Emotion's `<style>` tags but blocks `<link rel="stylesheet">`, third-party fonts, and the inline boot script. Emotion-only styling keeps React compatible with that future. Stylesheets and fonts that a lazy viewer library needs (KaTeX, the pdf.js text layer) are the accepted exception. They come from the chunk, never from a CDN. Do not change the CSP in this project.
+- **File content never runs script in the app origin.** The JWT in `localStorage` and the `auth` cookie are readable from JavaScript there, so a viewer that turns file content into DOM (Markdown, notebooks, Word documents, spreadsheets, fonts' sample text) sanitizes it with DOMPurify, or renders it into an `<iframe sandbox>` without `allow-scripts` and `allow-same-origin`. The `/api/view` iframe keeps the `Editor.vue` sandbox, which allows same-origin and relies on the server's `script-src 'none'`. SVG is shown only through `<img>` or the `/api/view` iframe, never inlined. A `blob:` URL inherits the app origin, so content extracted in the browser (archive entries) is never opened as HTML or SVG outside such a sandbox. Libraries run with their scripting options off (epubjs `allowScriptedContent: false`). Workers are Vite-emitted assets, never loaded from a runtime path.
 - **No external requests.** No CDN, fonts, or telemetry. "Report issue" style links stay behind `DisableExternal`.
 - **Markdown** goes through DOMPurify before `dangerouslySetInnerHTML`. HTML files render only through the sandboxed `/api/view` iframe, never through `srcdoc`.
 
@@ -198,7 +200,7 @@ The threat model does not change. The browser is untrusted. Scope, rules, share 
 
 ## Plan
 
-Each item is one Conventional Commit on the default branch. Items 2–13 can each ship whenever they are ready, in any order the dependencies allow. Every commit leaves the Vue UI and `go test` working.
+Each item is one Conventional Commit on the default branch, and item 8 is one commit per file type. Items 2–13 can each ship whenever they are ready, in any order the dependencies allow. Every commit leaves the Vue UI and `go test` working.
 
 ```mermaid
 flowchart TD
@@ -206,7 +208,8 @@ flowchart TD
   c3 --> c4["4 Upload"] --> c5["5 Copy, move, rename, delete"]
   c3 --> c6["6 Search"]
   c3 --> c7["7 Shares"]
-  c3 --> c8["8 Preview"] --> c9["9 Editor"]
+  c3 --> c81["8.1 Viewer page"] --> c86["8.6 Text and code"] --> c9["9 Editor"]
+  c81 --> c8x["8.2–8.5, 8.7–8.18 One viewer per file type"]
   c2 --> c10["10 Settings"]
   c3 --> c11["11 Shell"]
   c2 --> c12["12 Signup and reCAPTCHA"]
@@ -232,10 +235,51 @@ flowchart TD
 7. **`feat(frontend-react): add shares and the public share browser`**
    Create, list, and delete shares, and the public `/share/*` route without the auth guard.
    Done. A Share action on the listing (one item selected, with the share and download permissions) and on a file page opens a dialog that lists the item's shares and creates them with a duration, a unit, and an optional password. `settings/shares` lists the user's shares, or everyone's with their owners for an admin. The public browser at `/share/<hash>/...` is a lazy route chunk outside the auth guard. It reads only `/api/public/share` and downloads from `/api/public/dl` and `/api/public/view`, and sends the password `encodeURIComponent`'d in `X-SHARE-PASSWORD`. It shows the info box with the QR code, a read-only listing with selection, single-file and archive downloads, and a preview of the one selected image, audio, or video. Behavior kept from the Vue UI: share links are the canonical `<BaseURL>/share/<hash>`, not `/v2`; permanent shares sort first; a blank or 0 duration makes a permanent share with an empty body; a protected share offers no copyable download link without its token; the password dialog cannot be dismissed and says when the password was wrong; HTML opens through the view handler. Differences: download paths are encoded, and the `files` parameter is encoded per path, where the Vue client puts raw paths in the URL; folders come first in the share listing; deleting on the settings page waits for the server before it reports success, and the confirmation names the path; the clipboard permission fallback rejects instead of never settling when the Permissions API is missing.
-8. **`feat(frontend-react): preview images, media, pdf, csv, and epub`**
-   Lazy chunks for video.js and epubjs, thumbnails per `EnableThumbs` and `ResizePreview`.
-9. **`feat(frontend-react): edit text and render HTML and Markdown`**
-   Ace bundled with `setModuleUrl`, Markdown and KaTeX with DOMPurify, sandboxed HTML view, save-or-discard prompt.
+8. **Viewers, one commit per file type.**
+   The Vue UI previews images, audio, video, PDF, EPUB, and CSV, and opens text in the editor. The React UI should show everything a browser can render. 8.1 comes first. The others depend only on it and can ship in any order, listed here roughly by value. Each viewer is a lazy chunk with a component test of the URLs it loads and of its fallback. All of them work with the existing endpoints (`/api/raw` with `inline=true` and `Range`, `/api/view`, `/api/preview`), because changing the Go API is a non-goal.
+   - **8.1 `feat(frontend-react): open files in a viewer page`**
+     Replaces `FileDetails`. A registry picks the viewer from the extension first and the server `type` second. The server type is coarse (`image`, `audio`, `video`, `pdf`, `text`, `textImmutable`, `blob`) and comes from the host's MIME table, so a `.ts` file can arrive as `video` (MPEG-TS) and text over 10 MB arrives as `blob`. A viewer receives the resource with its inline and download URLs and never builds paths, so the public share browser renders a shared file with the same viewers over `/api/public/dl` and `/api/public/view`. The page has Download, Share, Rename, Delete, and an Info dialog (size, dates, resolution, checksums via `?checksum=`). It also has previous and next through the folder's files in the listing order (arrow keys, swipe), as `Preview.vue` does, and Escape back to the folder. An unknown type, or a viewer that fails (decode error, unsupported codec), falls back to a card with the download. A `202` says the user has no download permission.
+   - **8.2 `feat(frontend-react): view images`**
+     Whatever the browser decodes (JPEG, PNG, GIF, WebP, AVIF, BMP, ICO, SVG, and HEIC or JPEG XL where supported), with zoom (wheel, pinch, double click), pan, fit and 1:1, and rotation of the view. With `ResizePreview`, shows `/api/preview/big` first and the full size on demand, as `Preview.vue` does. TIFF, DNG, CR2, and NEF decode with `utif` inside the chunk. Grid-view thumbnails come from `/api/preview/thumb` per `EnableThumbs`. A slideshow advances with 8.1's next.
+   - **8.3 `feat(frontend-react): play video`**
+     Native `<video>` instead of video.js, which drops a large chunk and its stylesheet: the browser's controls, playback rate, picture-in-picture, and fullscreen. Subtitles from the server's `subtitles` list are added as `<track>`, and the position is remembered per file. A codec the browser cannot play (`canPlayType`, the `error` event) falls back to the download card.
+   - **8.4 `feat(frontend-react): play audio`**
+     Native `<audio>` that continues with the next audio file of the folder, like the Vue autoplay. Media Session metadata and keys, and a cover from a `cover` or `folder` image found in the listing.
+   - **8.5 `feat(frontend-react): view PDF documents`**
+     The browser's own viewer in an iframe of the inline URL when `navigator.pdfViewerEnabled`. Otherwise, as on most phones, pdf.js in a lazy chunk with its bundled worker: page navigation, zoom, text selection, and find.
+   - **8.6 `feat(frontend-react): view text and code`**
+     Read-only Ace (bundled with `setModuleUrl`) for `text` and `textImmutable`: the mode from the extension, line numbers, a wrap toggle, and a theme that follows the MUI color scheme. A text file over 10 MB (a `blob` with a text extension, such as a log) shows its first and last 1 MiB from `Range` requests.
+   - **8.7 `feat(frontend-react): render Markdown`**
+     `marked` with GFM and `marked-katex-extension`, through DOMPurify, with a source toggle. Relative images and links resolve against the file's own inline URL, as the browser does for the HTML view, and the server still checks every request. Links to sibling files open in the app.
+   - **8.8 `feat(frontend-react): render HTML pages`**
+     An iframe of `/api/view` with the `Editor.vue` sandbox (the server also sends `script-src 'none'`), with a source toggle.
+   - **8.9 `feat(frontend-react): view CSV and TSV tables`**
+     Parsed in a worker into a virtualized table with a sticky header, column sort, and a filter. The delimiter comes from the extension or is sniffed. The 5 MiB cut-off of `CsvViewer.vue` rises to a limit measured in the commit. Above it, the file opens in 8.6.
+   - **8.10 `feat(frontend-react): read EPUB books`**
+     epubjs with `requestCredentials: true` and scripted content off. Table of contents, font size, and the reading location remembered per book.
+   - **8.11 `feat(frontend-react): browse JSON data`**
+     JSON, JSON Lines, and GeoJSON as a collapsible tree with copyable key paths and a raw toggle. Above a size limit, the file opens in 8.6.
+   - **8.12 `feat(frontend-react): render Jupyter notebooks`**
+     `.ipynb` without a kernel: Markdown cells through 8.7, code cells highlighted with Ace's static highlighter, and outputs as text, PNG, JPEG, or SVG `<img>`, with HTML outputs sanitized.
+   - **8.13 `feat(frontend-react): view Word documents`**
+     `.docx` with `docx-preview`, rendered into a sandboxed iframe. The binary `.doc` format is not supported.
+   - **8.14 `feat(frontend-react): view spreadsheets`**
+     `.xlsx`, `.xls`, and `.ods` with SheetJS, with sheet tabs and computed values shown. Pin the vendor tarball, because the npm `xlsx` 0.18.5 has unfixed advisories.
+   - **8.15 `feat(frontend-react): preview fonts`**
+     `.ttf`, `.otf`, `.woff`, and `.woff2` loaded with `FontFace` from the inline URL, with editable sample text at several sizes and the common character ranges.
+   - **8.16 `feat(frontend-react): list zip archives`**
+     `.zip` (and `.jar`, `.apk`, `.epub` as a fallback) listed with zip.js over `Range` reads of `/api/raw`, without fetching the whole file. An entry opens in the viewer for its type from memory, within the sandbox rule above, or downloads. tar, 7z, and RAR are not listed, because they need the whole file.
+   - **8.17 `feat(frontend-react): read comic books`**
+     `.cbz` through 8.16's reader: pages in name order, fit width or height, and two-page and right-to-left modes. `.cbr` (RAR) is not supported.
+   - **8.18 `feat(frontend-react): view 3D models`**
+     glTF and GLB, STL, and OBJ with three.js and orbit controls. The external buffers and textures of a glTF file resolve against its inline URL.
+
+   Not planned:
+   - Maps for GPX, KML, or GeoJSON, which need tiles from external servers.
+   - PowerPoint and OpenDocument presentations, the binary `.doc` format, and RAR, 7z, or tar contents.
+   - Anything that needs conversion on the server, such as video transcoding or office-to-PDF.
+9. **`feat(frontend-react): edit text files`**
+   Makes the 8.6 viewer editable when the user has `perm.modify`, with save, Ctrl+S, and the save-or-discard prompt. Text opens in the editor as `Files.vue` does, and CSV opens in it with `?edit=true`. The Markdown and HTML previews beside the editor reuse 8.7 and 8.8.
 10. **`feat(frontend-react): add profile, global, user, and command settings`**
 11. **`feat(frontend-react): add the command shell`**
 12. **`feat(frontend-react): support signup and reCAPTCHA`**
