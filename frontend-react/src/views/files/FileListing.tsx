@@ -9,6 +9,7 @@ import {
 } from "react";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
+import IconButton from "@mui/material/IconButton";
 import Menu from "@mui/material/Menu";
 import Paper from "@mui/material/Paper";
 import Table from "@mui/material/Table";
@@ -17,6 +18,7 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TableSortLabel from "@mui/material/TableSortLabel";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CreateNewFolderIcon from "@mui/icons-material/CreateNewFolder";
@@ -25,6 +27,7 @@ import DriveFileMoveIcon from "@mui/icons-material/DriveFileMove";
 import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import GridViewIcon from "@mui/icons-material/GridView";
+import SearchIcon from "@mui/icons-material/Search";
 import SentimentDissatisfiedIcon from "@mui/icons-material/SentimentDissatisfied";
 import ViewListIcon from "@mui/icons-material/ViewList";
 import ViewModuleIcon from "@mui/icons-material/ViewModule";
@@ -38,6 +41,7 @@ import DownloadDialog from "@/components/files/DownloadDialog";
 import FileIcon from "@/components/files/FileIcon";
 import NewFolderDialog from "@/components/files/NewFolderDialog";
 import RenameDialog from "@/components/files/RenameDialog";
+import SearchDialog from "@/components/files/SearchDialog";
 import UploadButton from "@/components/files/UploadButton";
 import { fullTime, humanSize, humanTime } from "@/components/files/format";
 import { useAuthStore } from "@/stores/auth";
@@ -75,7 +79,8 @@ function orderItems(items: ResourceItem[]): ResourceItem[] {
 
 const hideOnPhone = { display: { xs: "none", sm: "table-cell" } };
 
-type Prompt = "delete" | "rename" | "copy" | "move" | "download" | "newFolder";
+type Prompt =
+  "delete" | "rename" | "copy" | "move" | "download" | "newFolder" | "search";
 
 /** A key press meant for a field, a dialog or a menu, not the listing. */
 function isForSomethingElse(target: EventTarget | null): boolean {
@@ -437,6 +442,12 @@ export default function FileListing({
     }
 
     switch (key) {
+      case "f":
+        if (event.shiftKey) {
+          event.preventDefault();
+          setPrompt("search");
+        }
+        break;
       case "c":
       case "x":
         if (selected.length === 0) return;
@@ -690,6 +701,9 @@ export default function FileListing({
           onCancel={() => setPrompt(null)}
         />
       )}
+      {prompt === "search" && (
+        <SearchDialog base={req.url} onClose={() => setPrompt(null)} />
+      )}
       {prompt === "newFolder" && (
         <NewFolderDialog
           onConfirm={createFolder}
@@ -733,9 +747,19 @@ export default function FileListing({
     <ListingActions
       actions={toolbarActions}
       pinned={
-        canUpload && (
-          <UploadButton onFiles={(files) => upload.start(files, req.url)} />
-        )
+        <>
+          <Tooltip title={t("buttons.search")}>
+            <IconButton
+              aria-label={t("buttons.search")}
+              onClick={() => setPrompt("search")}
+            >
+              <SearchIcon />
+            </IconButton>
+          </Tooltip>
+          {canUpload && (
+            <UploadButton onFiles={(files) => upload.start(files, req.url)} />
+          )}
+        </>
       }
     />
   );

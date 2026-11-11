@@ -16,6 +16,7 @@ import { useClipboardStore } from "@/stores/clipboard";
 import { useNotificationStore } from "@/stores/notifications";
 import { abortUploads, useUploadStore } from "@/stores/upload";
 import { makeToken } from "@/test/jwt";
+import { controlledStream } from "@/test/stream";
 import { dirListing, type ItemSpec } from "@/test/resources";
 import { FakeXHR } from "@/test/xhr";
 import { breadcrumbItems } from "@/utils/breadcrumbs";
@@ -1210,5 +1211,134 @@ describe("uploading", () => {
       expect(screen.queryByRole("region", { name: "Upload" })).toBeNull()
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("search", () => {
+  let searches: {
+    url: string;
+    signal: AbortSignal;
+    stream: ReturnType<typeof controlledStream>;
+  }[];
+
+  const searchRoute: Handler = (url, init) => {
+    if (!url.startsWith("/fb/api/search/")) return undefined;
+    const signal = init.signal!;
+    const stream = controlledStream(signal);
+    searches.push({ url, signal, stream });
+    return new Response(stream.body, { status: 200 });
+  };
+
+  const searchFor = (query: string) => {
+    const input = screen.getByRole("textbox", { name: "Search..." });
+    fireEvent.change(input, { target: { value: query } });
+    fireEvent.keyDown(input, { key: "Enter" });
+  };
+
+  const line = (dir: boolean, path: string) =>
+    JSON.stringify({ dir, path }) + "\n";
+
+  beforeEach(() => {
+    searches = [];
+  });
+
+  it("searches the current folder and opens a result", async () => {
+    loggedIn();
+    serve(
+      dir("/docs/", [{ name: "a.txt" }]),
+      dir("/docs/sub/", [{ name: "found.txt" }]),
+      searchRoute
+    );
+    await boot("/fb/v2/files/docs/");
+    await screen.findByText("a.txt");
+
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Type to search...")).toBeTruthy();
+    searchFor("report");
+
+    await vi.waitFor(() => expect(searches).toHaveLength(1));
+    expect(searches[0].url).toBe("/fb/api/search/docs/?query=report");
+    expect(
+      within(dialog).getByRole("button", { name: "Stop searching" })
+    ).toBeTruthy();
+    searches[0].stream.write(
+      line(true, "sub") + "\n" + line(false, "sub/report #1.pdf")
+    );
+
+    const file = await within(dialog).findByRole("link", {
+      name: "./sub/report #1.pdf",
+    });
+    expect(file.getAttribute("href")).toBe(
+      "/fb/v2/files/docs/sub/report%20%231.pdf"
+    );
+    expect(within(dialog).getByRole("status").textContent).toBe("2");
+
+    searches[0].stream.end();
+    await vi.waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy()
+    );
+
+    fireEvent.click(within(dialog).getByRole("link", { name: "./sub" }));
+    expect(await screen.findByText("found.txt")).toBeTruthy();
+    expect(where()).toBe("/fb/v2/files/docs/sub/");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("stops with Escape, keeps the results and drops them on an edit", async () => {
+    loggedIn();
+    serve(dir("/", root), searchRoute);
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+
+    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Images" }));
+    const input = within(dialog).getByRole<HTMLInputElement>("textbox", {
+      name: "Search...",
+    });
+    expect(input.value).toBe("type:image ");
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await vi.waitFor(() => expect(searches).toHaveLength(1));
+    expect(searches[0].url).toBe("/fb/api/search/?query=type%3Aimage");
+    searches[0].stream.write(line(false, "cat.png"));
+    expect(await within(dialog).findByText("./cat.png")).toBeTruthy();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(searches[0].signal.aborted).toBe(true);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(within(dialog).getByText("./cat.png")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "type:image dog" } });
+    expect(within(dialog).queryByText("./cat.png")).toBeNull();
+    expect(within(dialog).getByText("Press enter to search...")).toBeTruthy();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("says when nothing was found, and shows a failed search", async () => {
+    loggedIn();
+    serve(dir("/", root), searchRoute);
+    await boot("/fb/v2/files/");
+    await screen.findByText("docs");
+
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByRole("dialog");
+    searchFor("nothing");
+    await vi.waitFor(() => expect(searches).toHaveLength(1));
+    searches[0].stream.end();
+    expect(await screen.findByText("No results.")).toBeTruthy();
+
+    routes.unshift((url) =>
+      url.startsWith("/fb/api/search/")
+        ? new Response("500 Internal Server Error", { status: 500 })
+        : undefined
+    );
+    searchFor("broken");
+    expect(await screen.findByText("500 Internal Server Error")).toBeTruthy();
+    expect(screen.queryByText("No results.")).toBeNull();
   });
 });
