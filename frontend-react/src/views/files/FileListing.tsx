@@ -56,6 +56,7 @@ import ListingActions, {
 } from "@/views/files/ListingActions";
 import { openFolder, reloadListing } from "@/views/files/navigation";
 import { clickSelection } from "@/views/files/selection";
+import { isForSomethingElse } from "@/views/files/keys";
 import {
   nextSorting,
   nextViewMode,
@@ -91,18 +92,6 @@ type Prompt =
   | "newFolder"
   | "search"
   | "share";
-
-/** A key press meant for a field, a dialog or a menu, not the listing. */
-function isForSomethingElse(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (
-    target.isContentEditable ||
-    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
-  ) {
-    return true;
-  }
-  return target.closest('[role="dialog"], [role="menu"]') !== null;
-}
 
 function indexOf(target: EventTarget | null): number | null {
   const element =

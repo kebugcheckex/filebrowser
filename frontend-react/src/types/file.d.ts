@@ -9,6 +9,8 @@ interface ResourceBase {
   isSymlink: boolean;
   type: ResourceType;
   url: string;
+  /** Set by the server for images it can measure (files.ImageResolution). */
+  resolution?: { width: number; height: number };
 }
 
 interface Resource extends ResourceBase {

@@ -407,7 +407,13 @@ describe("the file listing", () => {
     expect(
       screen.getByRole("link", { name: "current UI" }).getAttribute("href")
     ).toBe("/fb/files/report.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    // No viewer takes a PDF yet, so the card offers the download, as does
+    // the toolbar.
+    const card = screen.getByRole("region", { name: "report.pdf" });
+    expect(
+      within(card).getByText("Preview is not available for this file.")
+    ).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Download" }));
 
     await vi.waitFor(() => expect(clicked).toHaveLength(1));
     expect(clicked[0].getAttribute("href")).toBe("/fb/api/raw/report.pdf");

@@ -29,6 +29,10 @@ import ErrorPage from "@/views/ErrorPage";
 import ListingActions, { type Action } from "@/views/files/ListingActions";
 import ShareInfo from "@/views/share/ShareInfo";
 import ShareListing from "@/views/share/ShareListing";
+import FileViewer from "@/viewers/FileViewer";
+import { findViewer } from "@/viewers/select";
+import { sharedFile } from "@/viewers/sources";
+import { useFillHeight } from "@/viewers/useFillHeight";
 
 interface Loaded {
   /** The location the result belongs to. */
@@ -134,11 +138,14 @@ function ShareContent({ req, access }: { req: Resource; access: ShareAccess }) {
   const [prompt, setPrompt] = useState<"download" | null>(null);
 
   if (!req.isDir) {
-    return (
-      <Container maxWidth="sm" sx={{ py: 4 }}>
-        <ShareInfo req={req} access={access} />
-      </Container>
-    );
+    if (findViewer(req) === null) {
+      return (
+        <Container maxWidth="sm" sx={{ py: 4 }}>
+          <ShareInfo req={req} access={access} />
+        </Container>
+      );
+    }
+    return <SharedFile req={req} access={access} />;
   }
 
   const selectedItems = selected.map((index) => req.items[index]);
@@ -216,6 +223,52 @@ function ShareContent({ req, access }: { req: Resource; access: ShareAccess }) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * A shared file the registry has a viewer for: the viewer beside the share
+ * box, over the public download and view handlers.
+ */
+function SharedFile({ req, access }: { req: Resource; access: ShareAccess }) {
+  const { target: stageRef, height: stageHeight } =
+    useFillHeight<HTMLDivElement>();
+
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        flexDirection: { xs: "column", md: "row" },
+        alignItems: { md: "flex-start" },
+        gap: 2,
+        p: 2,
+      }}
+    >
+      <Box
+        sx={{
+          width: { md: 320 },
+          flexShrink: 0,
+          order: { xs: 1, md: 0 },
+          position: { md: "sticky" },
+          top: { md: 80 },
+        }}
+      >
+        <ShareInfo req={req} access={access} />
+      </Box>
+      <Box
+        ref={stageRef}
+        sx={{ flex: 1, minWidth: 0, display: "flex", height: stageHeight }}
+      >
+        <FileViewer
+          key={req.path}
+          file={sharedFile(access, req)}
+          canView
+          onDownload={() =>
+            void api.download(access, req.path, req.name).catch(showError)
+          }
+        />
+      </Box>
+    </Box>
   );
 }
 

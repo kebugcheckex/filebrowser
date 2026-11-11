@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { files as api } from "@/api";
@@ -9,9 +9,10 @@ import FilesToolbar, {
 } from "@/components/files/FilesToolbar";
 import { useUploadStore } from "@/stores/upload";
 import { name } from "@/utils/constants";
+import { removeLastDir } from "@/utils/url";
 import ErrorPage from "@/views/ErrorPage";
-import FileDetails from "@/views/files/FileDetails";
 import FileListing from "@/views/files/FileListing";
+import FilePage from "@/views/files/FilePage";
 import { previousChild } from "@/views/files/preselect";
 
 interface Loaded {
@@ -23,6 +24,8 @@ interface Loaded {
   preselect: number;
   /** Counts the loads, so each one starts a fresh listing. */
   id: number;
+  /** For a file, the listing of its folder when it is the last one shown. */
+  folder: Resource | null;
 }
 
 /**
@@ -42,6 +45,17 @@ export default function Files() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const previous = useRef<Resource | null>(null);
   const loads = useRef(0);
+  // The last folder listed, which a file opened from it reuses for previous
+  // and next instead of listing the folder again.
+  const lastFolder = useRef<Resource | null>(null);
+  const onFolder = useCallback((folder: Resource | null) => {
+    lastFolder.current = folder;
+    setLoaded((value) =>
+      value === null || value.req === null || value.req.isDir
+        ? value
+        : { ...value, folder }
+    );
+  }, []);
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   // Reload when an upload batch ends, like fileStore.reload in the Vue UI.
   // The old listing stays until the new one arrives.
@@ -58,12 +72,18 @@ export default function Files() {
             ? req.items.findIndex((item) => item.name === select)
             : previousChild(req, previous.current);
         previous.current = req;
+        if (req.isDir) lastFolder.current = req;
+        const parent = removeLastDir(req.url) + "/";
         setLoaded({
           path: pathname,
           req,
           error: null,
           preselect,
           id: ++loads.current,
+          folder:
+            !req.isDir && lastFolder.current?.url === parent
+              ? lastFolder.current
+              : null,
         });
       },
       (error: unknown) => {
@@ -74,6 +94,7 @@ export default function Files() {
           error: error instanceof Error ? error : new Error(String(error)),
           preselect: -1,
           id: ++loads.current,
+          folder: null,
         });
       }
     );
@@ -103,7 +124,14 @@ export default function Files() {
       <FileListing key={current.id} req={req} preselect={current.preselect} />
     );
   } else {
-    content = <FileDetails key={req.url} req={req} />;
+    content = (
+      <FilePage
+        key={req.url}
+        req={req}
+        folder={current.folder}
+        onFolder={onFolder}
+      />
+    );
   }
 
   return (

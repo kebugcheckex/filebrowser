@@ -1,13 +1,14 @@
 // Copied from frontend/src/api/files.ts. fetch is the same apart from the 202
 // check, download is split into one file (download) and archives
-// (downloadArchive), post takes an AbortSignal (see below), and moveCopy
-// leaves closing the dialog to the caller. The rest of that module comes over
+// (downloadArchive), post takes an AbortSignal (see below), moveCopy leaves
+// closing the dialog to the caller, and the URL getters take any resource,
+// not only a listing item. The rest of that module comes over
 // with the features that use it. Keep the copies in step.
 import { useAuthStore } from "@/stores/auth";
 import { baseURL } from "@/utils/constants";
 import { isEncodableResponse, makeRawResource } from "@/utils/encodings";
 import { canUseTus, upload as postTus, UPLOAD_ABORTED } from "./tus";
-import { fetchURL, removePrefix, StatusError } from "./utils";
+import { createURL, fetchURL, removePrefix, StatusError } from "./utils";
 
 /**
  * The raw, view and resource handlers answer 202 with an empty body when the
@@ -138,6 +139,48 @@ export function downloadArchive(format: ArchiveFormat, ...urls: string[]) {
   document.body.appendChild(link);
   link.click();
   link.remove();
+}
+
+/** The raw URL of `file`, served inline with `inline` or as an attachment. */
+export function getDownloadURL(file: ResourceBase, inline: boolean) {
+  const params = {
+    ...(inline && { inline: "true" }),
+  };
+
+  return createURL("api/raw" + file.path, params);
+}
+
+/** The URL that serves `file` inline with its own type, for HTML files. */
+export function getViewURL(file: ResourceBase) {
+  return createURL("api/view" + file.path, {});
+}
+
+/** A resized image of `file`; the key changes when the file does. */
+export function getPreviewURL(file: ResourceBase, size: "thumb" | "big") {
+  const params = {
+    inline: "true",
+    key: String(Date.parse(file.modified)),
+  };
+
+  return createURL("api/preview/" + size + file.path, params);
+}
+
+/** The URLs of the subtitle files the server found next to a video. */
+export function getSubtitlesURL(file: { subtitles?: string[] }) {
+  const params = {
+    inline: "true",
+  };
+
+  return (file.subtitles ?? []).map((d) =>
+    createURL("api/subtitle" + d, params)
+  );
+}
+
+/** Asks the server for the `algo` checksum of the file at `url`. */
+export async function checksum(url: string, algo: ChecksumAlg) {
+  const data = await resourceAction(`${url}?checksum=${algo}`, "GET");
+  return ((await data.json()) as { checksums: Record<string, string> })
+    .checksums[algo];
 }
 
 async function resourceAction(url: string, method: ApiMethod) {

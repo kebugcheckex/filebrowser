@@ -1,0 +1,46 @@
+import type { ComponentType } from "react";
+
+/**
+ * A file as a viewer gets it: the resource the server returned and the URLs
+ * to load it from. The page that shows the file builds the URLs, from
+ * /api/raw and /api/view for a user's file or from /api/public/dl and
+ * /api/public/view for a shared one, so a viewer never builds a path and the
+ * same viewer works in both places.
+ */
+export interface ViewerFile {
+  resource: ResourceBase & { subtitles?: string[] };
+  /** The content, served inline. Supports Range requests. */
+  inlineURL: string;
+  /** The content, served as an attachment. */
+  downloadURL: string;
+  /**
+   * The content, served inline with its own type, so that relative links in
+   * an HTML page resolve next to it.
+   */
+  viewURL: string;
+  /** A resized image, when the server can make one for this file. */
+  previewURL?: (size: "thumb" | "big") => string;
+  /** The subtitles of a video. */
+  subtitleURLs: string[];
+}
+
+export interface ViewerProps {
+  file: ViewerFile;
+  /**
+   * Gives up on the file, for a decode error, a codec the browser cannot
+   * play, or a refused request. The page shows the download card instead.
+   * An error thrown while rendering does the same.
+   */
+  onFail: (error?: unknown) => void;
+}
+
+/** One viewer in the registry. */
+export interface ViewerEntry {
+  id: string;
+  /** Lowercase extensions with the dot, as the server sends `extension`. */
+  extensions?: readonly string[];
+  /** The server types the viewer takes when no extension matched. */
+  types?: readonly ResourceType[];
+  /** Loads the viewer's chunk. Every viewer is a lazy chunk of its own. */
+  load: () => Promise<{ default: ComponentType<ViewerProps> }>;
+}
