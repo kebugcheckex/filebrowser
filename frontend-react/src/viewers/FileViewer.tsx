@@ -60,10 +60,13 @@ export default function FileViewer({
   dateFormat,
   fallback,
   siblings,
+  cover,
 }: {
   file: ViewerFile;
   /** The files around this one that the same viewer shows. */
   siblings?: Siblings;
+  /** The folder's cover image. */
+  cover?: ViewerFile | null;
   /** False when the user may not download the file, which the server
    *  refuses with a 202 on every content URL. Nothing is loaded then. */
   canView: boolean;
@@ -100,7 +103,7 @@ export default function FileViewer({
         <Suspense fallback={<FilesLoading />}>
           {/* createElement, because the component comes from the map above and
               keeps its identity, which the lint cannot tell. */}
-          {createElement(Viewer, { file, onFail, siblings })}
+          {createElement(Viewer, { file, onFail, siblings, cover })}
         </Suspense>
       </ViewerBoundary>
     );

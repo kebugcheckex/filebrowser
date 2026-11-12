@@ -1,17 +1,11 @@
+import { canPlayExtension } from "@/viewers/media/controls";
 import type { ViewerFile } from "@/viewers/types";
-
-/** How far the skip buttons and the j and l keys move, in seconds. */
-export const SKIP = 10;
-
-/** The playback speeds offered, those of the Vue player and two more. */
-export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 
 /**
  * Formats that browsers do not play, by extension, with the type to ask
- * canPlayType about. A file of one of them is not loaded unless the browser
- * claims the type. Every other video is handed to the browser, which sniffs
- * it (Chrome plays most Matroska files although it denies the type), and an
- * `error` event gives up on it.
+ * canPlayType about (see canPlayExtension). Every other video is handed to
+ * the browser, which sniffs it: Chrome plays most Matroska files although it
+ * denies the type.
  */
 const UNPLAYABLE: Record<string, string> = {
   ".avi": "video/x-msvideo",
@@ -30,9 +24,7 @@ const UNPLAYABLE: Record<string, string> = {
 };
 
 export function canPlay(file: ViewerFile): boolean {
-  const type = UNPLAYABLE[file.resource.extension.toLowerCase()];
-  if (type === undefined) return true;
-  return document.createElement("video").canPlayType(type) !== "";
+  return canPlayExtension("video", UNPLAYABLE, file.resource.extension);
 }
 
 export interface Track {

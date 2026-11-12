@@ -59,6 +59,7 @@ function siblingsOf(next: ViewerFile | null): Siblings {
     previous: null,
     next,
     openNext: () => {},
+    openPrevious: () => {},
     slideshow: false,
     setSlideshow: () => {},
   };

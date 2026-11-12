@@ -34,6 +34,12 @@ export interface ViewerProps {
   onFail: (error?: unknown) => void;
   /** The files around this one, where the page has its folder. */
   siblings?: Siblings;
+  /**
+   * The folder's cover image (`cover.jpg`, `folder.png`, and so on), where
+   * the page has the folder, for a viewer that shows the art of what it
+   * plays.
+   */
+  cover?: ViewerFile | null;
 }
 
 /**
@@ -46,6 +52,8 @@ export interface Siblings {
   next: ViewerFile | null;
   /** Opens `next`. */
   openNext: () => void;
+  /** Opens `previous`. */
+  openPrevious: () => void;
   /** Whether a slideshow is playing. It goes on through the files it opens
    *  and stops when the page is left. */
   slideshow: boolean;

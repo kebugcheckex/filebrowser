@@ -244,6 +244,7 @@ describe("the image viewer", () => {
       previous: file("a.jpg"),
       next,
       openNext: vi.fn(),
+      openPrevious: vi.fn(),
       slideshow: true,
       setSlideshow: vi.fn(),
     });
@@ -282,6 +283,7 @@ describe("the image viewer", () => {
       previous: null,
       next,
       openNext: vi.fn(),
+      openPrevious: vi.fn(),
       slideshow: false,
       setSlideshow: vi.fn(),
     });

@@ -304,6 +304,32 @@ describe("the file viewer page", () => {
     await screen.findByRole("region", { name: "b.txt" });
   });
 
+  it("hands the viewer the folder's cover and its previous file", async () => {
+    loggedIn();
+    const art: ItemSpec[] = [
+      { name: "Folder.JPG", type: "image" },
+      { name: "cover.txt", type: "text" },
+      { name: "x.png", type: "image" },
+      { name: "y.png", type: "image" },
+    ];
+    serve(
+      get("/fb/api/resources/art/", () =>
+        Response.json(dirListing("/art/", art))
+      ),
+      ...["x.png", "y.png"].map((name) =>
+        get(`/fb/api/resources/art/${name}`, () =>
+          Response.json(fileBody(`/art/${name}`, { type: "image" }))
+        )
+      )
+    );
+    await boot("/fb/v2/files/art/y.png");
+
+    expect(await screen.findByText("cover: Folder.JPG")).toBeTruthy();
+    fireEvent.click(button("Slide back"));
+    await screen.findByRole("img", { name: "x.png" });
+    expect(where()).toBe("/fb/v2/files/art/x.png");
+  });
+
   it("lists the folder itself when opened directly", async () => {
     loggedIn();
     serveDocs();

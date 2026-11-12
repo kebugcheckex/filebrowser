@@ -12,24 +12,26 @@ import { useTheme } from "@mui/material/styles";
 import { Video, VideoPlayer, VideoSkin } from "@videojs/react/video";
 import "@videojs/react/video/skin.css";
 import { useTranslation } from "react-i18next";
-import type { ViewerFile, ViewerProps } from "@/viewers/types";
+import {
+  Autoplay,
+  autoplay,
+  MEDIA_ERR_ABORTED,
+  RATES,
+  usePageKeys,
+} from "@/viewers/media/controls";
+import type { ViewerProps } from "@/viewers/types";
 import { useSize } from "@/viewers/useSize";
-import { isForSomethingElse, isPlainKey } from "@/views/files/keys";
-import { canPlay, RATES, SKIP, subtitleTracks } from "./media";
+import { canPlay, subtitleTracks } from "./media";
 import { loadPosition, positionKey, savePosition } from "./positions";
 
 /** How often, in seconds of playback, the position is saved while playing. */
 const SAVE_EVERY = 5;
 
-/** MediaError.MEDIA_ERR_ABORTED: the load stopped, which is no failure. */
-const MEDIA_ERR_ABORTED = 1;
-
 // The speed the user chose, which holds for the next videos.
 let preferredRate = 1;
 
-// The files that start playing when they open: the neighbors of a video
-// that was playing when the viewer left it, as Preview.vue autoplays.
-let autoplayURLs: string[] = [];
+// The neighbors of a video that was playing when the viewer left it.
+const autoplayNext = new Autoplay();
 
 const stopTouch = (event: TouchEvent) => event.stopPropagation();
 
@@ -119,14 +121,7 @@ export default function VideoViewer({ file, onFail, siblings }: ViewerProps) {
     } else if (video.error != null) {
       latest.current.failed(video);
     }
-    // The unmount cleanups of a commit run before its mount effects, so the
-    // video this one replaces has set the list by now.
-    if (autoplayURLs.includes(video.src)) {
-      Promise.resolve(video.play()).catch(() => {
-        // Refused by the autoplay policy: the user presses play.
-      });
-    }
-    autoplayURLs = [];
+    if (autoplayNext.take(video.src)) autoplay(video);
     const onPageHide = () => latest.current.save(video);
     window.addEventListener("pagehide", onPageHide);
     return () => {
@@ -135,81 +130,12 @@ export default function VideoViewer({ file, onFail, siblings }: ViewerProps) {
       save(video);
       // Playing on into the next or previous video, like Preview.vue: a
       // video that was playing or played to its end.
-      autoplayURLs = playing.current
-        ? [siblings?.next, siblings?.previous]
-            .filter((sibling): sibling is ViewerFile => sibling != null)
-            .map((sibling) => new URL(sibling.inlineURL, location.href).href)
-        : [];
+      autoplayNext.leave(playing.current, siblings);
     };
   }, []);
 
-  // The player's own keys listen on it, so they work once it has the focus.
-  // These are the same keys for the rest of the page, which has no other use
-  // for them: k or space plays and pauses, j and l skip, m mutes, f goes
-  // fullscreen, < and > change the speed. The arrows stay the page's
-  // (previous and next), and a space on a focused button or link is its own.
-  const onKeyDown = (event: KeyboardEvent) => {
-    const video = videoRef.current;
-    if (
-      video === null ||
-      event.defaultPrevented ||
-      !isPlainKey(event) ||
-      isForSomethingElse(event.target)
-    ) {
-      return;
-    }
-    const player = video.closest<HTMLElement>("[data-player]");
-    const target = event.target instanceof Element ? event.target : null;
-    if (player === null || (target !== null && player.contains(target))) {
-      return;
-    }
-    const index = RATES.indexOf(video.playbackRate);
-    const setRate = (value: number) => {
-      video.playbackRate = value;
-    };
-    switch (event.key) {
-      case " ":
-        if (target?.closest("button, a") != null) return;
-        togglePlay(video);
-        break;
-      case "k":
-        togglePlay(video);
-        break;
-      case "j":
-        seek(video, -SKIP);
-        break;
-      case "l":
-        seek(video, SKIP);
-        break;
-      case "m":
-        video.muted = !video.muted;
-        break;
-      case "f":
-        toggleFullscreen(player);
-        break;
-      case "<":
-        if (index > 0) setRate(RATES[index - 1]);
-        else if (index === -1) setRate(1);
-        break;
-      case ">":
-        if (index !== -1 && index < RATES.length - 1) {
-          setRate(RATES[index + 1]);
-        } else if (index === -1) setRate(1);
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-  };
-  const keyRef = useRef(onKeyDown);
-  useEffect(() => {
-    keyRef.current = onKeyDown;
-  });
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => keyRef.current(event);
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
+  // The player's keys for the rest of the page; the arrows stay the page's.
+  usePageKeys(videoRef, { fullscreen: true });
 
   if (!playable) return null;
 
@@ -297,31 +223,4 @@ export default function VideoViewer({ file, onFail, siblings }: ViewerProps) {
       </Box>
     </Box>
   );
-}
-
-function togglePlay(video: HTMLVideoElement) {
-  if (video.paused) {
-    Promise.resolve(video.play()).catch(() => {
-      // Refused, by the autoplay policy or a source that cannot play; the
-      // error event reports the latter.
-    });
-  } else {
-    video.pause();
-  }
-}
-
-function seek(video: HTMLVideoElement, by: number) {
-  if (video.readyState < HTMLMediaElement.HAVE_METADATA) return;
-  const end = Number.isFinite(video.duration) ? video.duration : Infinity;
-  video.currentTime = Math.min(end, Math.max(0, video.currentTime + by));
-}
-
-// The player goes fullscreen as a whole, with its controls, as its own
-// button does.
-function toggleFullscreen(player: HTMLElement) {
-  const request =
-    document.fullscreenElement === player
-      ? document.exitFullscreen()
-      : player.requestFullscreen?.();
-  request?.catch(() => {});
 }

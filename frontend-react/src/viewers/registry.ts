@@ -61,4 +61,25 @@ export const viewers: readonly ViewerEntry[] = [
     types: ["video"],
     load: () => import("./video/VideoViewer"),
   },
+  {
+    id: "audio",
+    // What browsers play, also where the host's MIME table does not know it
+    // and the server sniffs the content instead (an `.m4a` then arrives as
+    // `video`, an `.ogg` as `blob`). `.webm` is the video viewer's above,
+    // which plays an audio-only file too.
+    extensions: [
+      ".mp3",
+      ".m4a",
+      ".m4b",
+      ".aac",
+      ".flac",
+      ".wav",
+      ".ogg",
+      ".oga",
+      ".opus",
+      ".weba",
+    ],
+    types: ["audio"],
+    load: () => import("./audio/AudioViewer"),
+  },
 ];

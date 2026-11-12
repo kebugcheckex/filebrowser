@@ -24,6 +24,7 @@ import { useAuthStore } from "@/stores/auth";
 import { showError } from "@/stores/notifications";
 import { baseURL } from "@/utils/constants";
 import { removeLastDir } from "@/utils/url";
+import { findCover } from "@/viewers/cover";
 import FileViewer from "@/viewers/FileViewer";
 import { findViewer } from "@/viewers/select";
 import { userFile } from "@/viewers/sources";
@@ -116,7 +117,7 @@ export default function FilePage({
       (item) => findViewer(item) === viewer
     );
     return {
-      item: around.next,
+      items: around,
       previous: around.previous && userFile(around.previous),
       next: around.next && userFile(around.next),
     };
@@ -131,10 +132,15 @@ export default function FilePage({
       : {
           previous: sameViewer.previous,
           next: sameViewer.next,
-          openNext: () => goRef.current(sameViewer.item),
+          openNext: () => goRef.current(sameViewer.items.next),
+          openPrevious: () => goRef.current(sameViewer.items.previous),
           slideshow,
           setSlideshow,
         };
+  const cover = useMemo(() => {
+    const item = findCover(folder);
+    return item && userFile(item);
+  }, [folder]);
   const close = () => openFolder(navigate, parent, req.name);
 
   const download = () => {
@@ -334,6 +340,7 @@ export default function FilePage({
           file={userFile(req)}
           canView={canView}
           siblings={siblings}
+          cover={cover}
           onDownload={download}
           dateFormat={dateFormat}
           fallback={
