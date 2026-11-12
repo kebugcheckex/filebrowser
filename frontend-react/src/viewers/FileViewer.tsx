@@ -14,7 +14,7 @@ import { StatusError } from "@/api/utils";
 import FilesLoading from "@/components/files/FilesLoading";
 import { viewers } from "./registry";
 import { findViewer } from "./select";
-import type { ViewerEntry, ViewerFile, ViewerProps } from "./types";
+import type { Siblings, ViewerEntry, ViewerFile, ViewerProps } from "./types";
 import ViewerFallback from "./ViewerFallback";
 
 // One lazy component per viewer, made once, so that moving to the next file
@@ -59,8 +59,11 @@ export default function FileViewer({
   onDownload,
   dateFormat,
   fallback,
+  siblings,
 }: {
   file: ViewerFile;
+  /** The files around this one that the same viewer shows. */
+  siblings?: Siblings;
   /** False when the user may not download the file, which the server
    *  refuses with a 202 on every content URL. Nothing is loaded then. */
   canView: boolean;
@@ -97,7 +100,7 @@ export default function FileViewer({
         <Suspense fallback={<FilesLoading />}>
           {/* createElement, because the component comes from the map above and
               keeps its identity, which the lint cannot tell. */}
-          {createElement(Viewer, { file, onFail })}
+          {createElement(Viewer, { file, onFail, siblings })}
         </Suspense>
       </ViewerBoundary>
     );

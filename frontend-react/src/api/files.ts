@@ -156,7 +156,10 @@ export function getViewURL(file: ResourceBase) {
 }
 
 /** A resized image of `file`; the key changes when the file does. */
-export function getPreviewURL(file: ResourceBase, size: "thumb" | "big") {
+export function getPreviewURL(
+  file: Pick<ResourceBase, "path" | "modified">,
+  size: "thumb" | "big"
+) {
   const params = {
     inline: "true",
     key: String(Date.parse(file.modified)),

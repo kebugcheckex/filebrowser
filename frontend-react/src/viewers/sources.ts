@@ -7,7 +7,9 @@ import type { ViewerFile } from "./types";
  * subtitle handlers. The preview handler resizes images only; a viewer that
  * uses it still honors EnableThumbs and ResizePreview.
  */
-export function userFile(req: Resource): ViewerFile {
+export function userFile(
+  req: ResourceBase & { subtitles?: string[] }
+): ViewerFile {
   return {
     resource: req,
     inlineURL: api.getDownloadURL(req, true),

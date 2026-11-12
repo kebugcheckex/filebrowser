@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type TouchEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
@@ -25,7 +25,9 @@ import { showError } from "@/stores/notifications";
 import { baseURL } from "@/utils/constants";
 import { removeLastDir } from "@/utils/url";
 import FileViewer from "@/viewers/FileViewer";
+import { findViewer } from "@/viewers/select";
 import { userFile } from "@/viewers/sources";
+import type { Siblings } from "@/viewers/types";
 import { useFillHeight } from "@/viewers/useFillHeight";
 import { adjacentFiles } from "@/views/files/adjacent";
 import { isForSomethingElse, isPlainKey } from "@/views/files/keys";
@@ -33,6 +35,14 @@ import ListingActions, { type Action } from "@/views/files/ListingActions";
 import { openFolder } from "@/views/files/navigation";
 
 type Prompt = "rename" | "delete" | "share" | "info";
+
+/**
+ * The location state of a file page. A slideshow keeps playing through the
+ * files it opens because they open with it, and stops on any other way out.
+ */
+export interface FileLocationState {
+  slideshow?: boolean;
+}
 
 /** How far a touch has to travel sideways to count as a swipe. */
 const SWIPE_DISTANCE = 50;
@@ -63,6 +73,9 @@ export default function FilePage({
   const dateFormat = user?.dateFormat === true;
   const parent = removeLastDir(req.url) + "/";
   const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const [slideshow, setSlideshow] = useState(
+    () => (location.state as FileLocationState | null)?.slideshow === true
+  );
   // Whether the folder could not be listed, in which case rename lists it
   // again to learn the names it must not take.
   const [folderFailed, setFolderFailed] = useState(false);
@@ -82,10 +95,46 @@ export default function FilePage({
   }, [folder, parent, onFolder]);
 
   const { previous, next } = adjacentFiles(folder, req.name);
+  const canView = perm?.download === true;
+  const viewer = canView ? findViewer(req) : null;
 
   const go = (item: ResourceItem | null) => {
-    if (item !== null) void navigate(item.url, { replace: true });
+    if (item === null) return;
+    // A slideshow goes on into a file of its own kind only.
+    const playing = slideshow && viewer !== null && findViewer(item) === viewer;
+    const state: FileLocationState | null = playing ? { slideshow } : null;
+    void navigate(item.url, { replace: true, state });
   };
+
+  // The files around this one that its viewer shows too, which it may
+  // preload or play as a slideshow.
+  const sameViewer = useMemo(() => {
+    if (viewer === null) return null;
+    const around = adjacentFiles(
+      folder,
+      req.name,
+      (item) => findViewer(item) === viewer
+    );
+    return {
+      item: around.next,
+      previous: around.previous && userFile(around.previous),
+      next: around.next && userFile(around.next),
+    };
+  }, [folder, req.name, viewer]);
+  const goRef = useRef(go);
+  useEffect(() => {
+    goRef.current = go;
+  });
+  const siblings: Siblings | undefined =
+    sameViewer === null
+      ? undefined
+      : {
+          previous: sameViewer.previous,
+          next: sameViewer.next,
+          openNext: () => goRef.current(sameViewer.item),
+          slideshow,
+          setSlideshow,
+        };
   const close = () => openFolder(navigate, parent, req.name);
 
   const download = () => {
@@ -283,7 +332,8 @@ export default function FilePage({
         <FileViewer
           key={req.url}
           file={userFile(req)}
-          canView={perm?.download === true}
+          canView={canView}
+          siblings={siblings}
           onDownload={download}
           dateFormat={dateFormat}
           fallback={

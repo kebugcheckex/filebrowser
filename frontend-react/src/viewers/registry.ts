@@ -8,4 +8,38 @@ import type { ViewerEntry } from "./types";
  *
  * Without a viewer for a file, the page shows the download card.
  */
-export const viewers: readonly ViewerEntry[] = [];
+export const viewers: readonly ViewerEntry[] = [
+  {
+    id: "image",
+    // What browsers decode, the HEIC and JPEG XL a few of them do (the
+    // others fall back to the download card), and the TIFF family that the
+    // viewer decodes itself.
+    extensions: [
+      ".jpg",
+      ".jpeg",
+      ".jpe",
+      ".jfif",
+      ".pjpeg",
+      ".pjp",
+      ".png",
+      ".apng",
+      ".gif",
+      ".webp",
+      ".avif",
+      ".bmp",
+      ".ico",
+      ".cur",
+      ".svg",
+      ".heic",
+      ".heif",
+      ".jxl",
+      ".tif",
+      ".tiff",
+      ".dng",
+      ".cr2",
+      ".nef",
+    ],
+    types: ["image"],
+    load: () => import("./image/ImageViewer"),
+  },
+];

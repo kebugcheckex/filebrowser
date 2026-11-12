@@ -994,6 +994,50 @@ describe("file actions", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
+  it("shows thumbnails of the images in the grid, and the icon without one", async () => {
+    const token = makeToken({ viewMode: "mosaic" });
+    localStorage.setItem("jwt", token);
+    serve(
+      renew(token),
+      dir("/", [
+        { name: "docs", isDir: true },
+        { name: "photo.jpg", type: "image" },
+        { name: "broken.png", type: "image" },
+        { name: "notes.txt", type: "text" },
+      ])
+    );
+    await boot("/fb/v2/files/");
+
+    const grid = await screen.findByRole("listbox", { name: "Files" });
+    const thumbs = grid.querySelectorAll("img");
+    const key = Date.parse("2026-01-02T03:04:05Z");
+    expect([...thumbs].map((img) => img.getAttribute("src"))).toEqual([
+      `${window.location.origin}/fb/api/preview/thumb/photo.jpg?inline=true&key=${key}`,
+      `${window.location.origin}/fb/api/preview/thumb/broken.png?inline=true&key=${key}`,
+    ]);
+    expect(thumbs[0].getAttribute("loading")).toBe("lazy");
+
+    // One that does not load leaves the icon.
+    fireEvent.error(thumbs[1]);
+    expect(grid.querySelectorAll("img")).toHaveLength(1);
+    expect(
+      within(
+        screen.getByText("broken.png").closest('[role="option"]')!
+      ).getByTestId("ImageIcon")
+    ).toBeTruthy();
+  });
+
+  it("shows no thumbnails without the download permission", async () => {
+    const token = makeToken({ viewMode: "mosaic", perm: { download: false } });
+    localStorage.setItem("jwt", token);
+    serve(renew(token), dir("/", [{ name: "photo.jpg", type: "image" }]));
+    await boot("/fb/v2/files/");
+
+    const grid = await screen.findByRole("listbox", { name: "Files" });
+    expect(within(grid).getByText("photo.jpg")).toBeTruthy();
+    expect(grid.querySelectorAll("img")).toHaveLength(0);
+  });
+
   it("switches the view and saves it", async () => {
     loggedIn();
     serve(mutations(), dir("/", root));

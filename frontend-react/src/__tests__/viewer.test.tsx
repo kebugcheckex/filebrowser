@@ -184,6 +184,14 @@ describe("adjacentFiles", () => {
       next: null,
     });
     expect(adjacentFiles(null, "a").next).toBeNull();
+    // Leaving out "b" skips it, but never the file itself.
+    expect(adjacentFiles(folder, "a", (item) => item.name !== "b")).toEqual({
+      previous: null,
+      next: null,
+    });
+    expect(
+      adjacentFiles(folder, "b", (item) => item.name !== "b").previous
+    ).toBe(folder.items[1]);
   });
 });
 
@@ -272,6 +280,28 @@ describe("the file viewer page", () => {
     const row = (await screen.findByText("a.png")).closest("tr")!;
     expect(where()).toBe("/fb/v2/files/docs/");
     expect(row.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("plays a slideshow through the files of the same viewer", async () => {
+    loggedIn();
+    serveDocs();
+    await boot("/fb/v2/files/docs/a.png");
+
+    // b.txt has another viewer, so the slideshow skips it.
+    expect(await screen.findByText("next: c.png")).toBeTruthy();
+    fireEvent.click(button("Start slideshow"));
+    fireEvent.click(button("Slide"));
+
+    await screen.findByRole("img", { name: "c.png" });
+    expect(where()).toBe("/fb/v2/files/docs/c.png");
+    expect(screen.getByText("next: none")).toBeTruthy();
+    // The new page goes on playing.
+    fireEvent.click(button("Stop slideshow"));
+    expect(button("Start slideshow")).toBeTruthy();
+
+    // The arrows still go through every file.
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    await screen.findByRole("region", { name: "b.txt" });
   });
 
   it("lists the folder itself when opened directly", async () => {

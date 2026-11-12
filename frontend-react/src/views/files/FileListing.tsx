@@ -44,11 +44,13 @@ import NewFolderDialog from "@/components/files/NewFolderDialog";
 import RenameDialog from "@/components/files/RenameDialog";
 import SearchDialog from "@/components/files/SearchDialog";
 import ShareDialog from "@/components/files/ShareDialog";
+import Thumbnail from "@/components/files/Thumbnail";
 import UploadButton from "@/components/files/UploadButton";
 import { fullTime, humanSize, humanTime } from "@/components/files/format";
 import { useAuthStore } from "@/stores/auth";
 import { useClipboardStore } from "@/stores/clipboard";
 import { showError } from "@/stores/notifications";
+import { enableThumbs } from "@/utils/constants";
 import { inputFiles, scanFiles } from "@/utils/upload";
 import ListingActions, {
   ActionMenuItems,
@@ -856,6 +858,48 @@ export default function FileListing({
   );
 
   const gallery = viewMode === "mosaic gallery";
+  // Thumbnails need the download permission, without which the preview
+  // handler answers 202 with nothing.
+  const thumbs = enableThumbs && perm?.download === true;
+  const visual = (item: ResourceItem) => {
+    const icon = (
+      <FileIcon
+        item={item}
+        color={item.isDir ? "primary" : "action"}
+        sx={{ fontSize: gallery ? 72 : 40 }}
+      />
+    );
+    const shown =
+      thumbs && !item.isDir && item.type === "image" ? (
+        <Thumbnail
+          item={item}
+          fallback={icon}
+          sx={
+            gallery
+              ? { width: "100%", height: "100%" }
+              : { width: 40, height: 40 }
+          }
+        />
+      ) : (
+        icon
+      );
+    // A gallery tile is a square picture over the name.
+    return gallery ? (
+      <Box
+        sx={{
+          width: "100%",
+          aspectRatio: "1",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {shown}
+      </Box>
+    ) : (
+      shown
+    );
+  };
   const grid = (
     <>
       <Box
@@ -924,15 +968,12 @@ export default function FileListing({
                   position: gallery ? "absolute" : "static",
                   top: 0,
                   left: 0,
+                  zIndex: 1,
                 }}
               >
                 {itemCheckbox(item)}
               </Box>
-              <FileIcon
-                item={item}
-                color={item.isDir ? "primary" : "action"}
-                sx={{ fontSize: gallery ? 72 : 40 }}
-              />
+              {visual(item)}
               <Box
                 sx={{
                   minWidth: 0,

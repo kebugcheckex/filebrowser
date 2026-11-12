@@ -32,6 +32,24 @@ export interface ViewerProps {
    * An error thrown while rendering does the same.
    */
   onFail: (error?: unknown) => void;
+  /** The files around this one, where the page has its folder. */
+  siblings?: Siblings;
+}
+
+/**
+ * The closest files before and after a file in its folder's listing order
+ * that the same viewer shows, for a viewer that preloads them or plays a
+ * slideshow through them.
+ */
+export interface Siblings {
+  previous: ViewerFile | null;
+  next: ViewerFile | null;
+  /** Opens `next`. */
+  openNext: () => void;
+  /** Whether a slideshow is playing. It goes on through the files it opens
+   *  and stops when the page is left. */
+  slideshow: boolean;
+  setSlideshow: (playing: boolean) => void;
 }
 
 /** One viewer in the registry. */

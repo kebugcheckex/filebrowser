@@ -56,7 +56,17 @@
     "overrideAll": "Replace all files in destination folder",
     "skipAll": "Skip all conflicting files",
     "renameAll": "Rename all files (create a copy)",
-    "singleDecision": "Decide for each conflicting file"
+    "singleDecision": "Decide for each conflicting file",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fitToScreen": "Fit to screen",
+    "actualSize": "Actual size",
+    "rotateLeft": "Rotate left",
+    "rotateRight": "Rotate right",
+    "fullSize": "Show full size",
+    "reducedSize": "Show reduced size",
+    "startSlideshow": "Start slideshow",
+    "stopSlideshow": "Stop slideshow"
   },
   "download": {
     "downloadFile": "Download File",
