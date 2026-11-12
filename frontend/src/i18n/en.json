@@ -66,7 +66,11 @@
     "fullSize": "Show full size",
     "reducedSize": "Show reduced size",
     "startSlideshow": "Start slideshow",
-    "stopSlideshow": "Stop slideshow"
+    "stopSlideshow": "Stop slideshow",
+    "skipBack": "Back {seconds} seconds",
+    "skipForward": "Forward {seconds} seconds",
+    "playbackSpeed": "Playback speed",
+    "pictureInPicture": "Picture in picture"
   },
   "download": {
     "downloadFile": "Download File",
@@ -103,6 +107,7 @@
     "sortByName": "Sort by name",
     "sortBySize": "Sort by size",
     "noPreview": "Preview is not available for this file.",
+    "noVideoPicture": "The browser shows no picture for this video: it has none, or its codec is not supported.",
     "csvTooLarge": "CSV file is too large for preview (>5MB). Please download to view.",
     "csvLoadFailed": "Failed to load CSV file.",
     "showingRows": "Showing {count} row(s)",

@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -29,6 +28,7 @@ import FilesLoading from "@/components/files/FilesLoading";
 import { resizePreview } from "@/utils/constants";
 import { fetchContent } from "@/viewers/content";
 import type { ViewerFile, ViewerProps } from "@/viewers/types";
+import { useSize } from "@/viewers/useSize";
 import { isForSomethingElse, isPlainKey } from "@/views/files/keys";
 import {
   initialView,
@@ -116,29 +116,6 @@ function useDisplayURL(src: string, tiff: boolean) {
   if (!tiff) return { url: src, error: undefined };
   const current = decoded?.src === src ? decoded : null;
   return { url: current?.url, error: current?.error };
-}
-
-/** The size of an element, followed as it changes. */
-function useSize(element: HTMLElement | null): Size {
-  const [size, setSize] = useState<Size>({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    if (element === null) return;
-    const measure = () =>
-      setSize((old) =>
-        old.width === element.clientWidth && old.height === element.clientHeight
-          ? old
-          : { width: element.clientWidth, height: element.clientHeight }
-      );
-    measure();
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", measure);
-      return () => window.removeEventListener("resize", measure);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element]);
-  return size;
 }
 
 /**

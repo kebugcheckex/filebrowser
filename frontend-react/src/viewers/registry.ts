@@ -42,4 +42,23 @@ export const viewers: readonly ViewerEntry[] = [
     types: ["image"],
     load: () => import("./image/ImageViewer"),
   },
+  {
+    id: "video",
+    // The containers browsers play, also when the host's MIME table does
+    // not know them (Matroska often), which the server then sends as `blob`.
+    // The others arrive as `video` from their MIME type; `.ts` is left to
+    // that type, because it is more often TypeScript than MPEG-TS.
+    extensions: [
+      ".mp4",
+      ".m4v",
+      ".webm",
+      ".ogv",
+      ".mov",
+      ".mkv",
+      ".3gp",
+      ".3g2",
+    ],
+    types: ["video"],
+    load: () => import("./video/VideoViewer"),
+  },
 ];
