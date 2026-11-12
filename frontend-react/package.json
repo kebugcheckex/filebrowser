@@ -23,6 +23,7 @@
     "@emotion/styled": "^11.14.1",
     "@mui/icons-material": "^9.5.0",
     "@mui/material": "^9.5.0",
+    "@videojs/react": "10.3.0",
     "dayjs": "^1.11.23",
     "filesize": "^11.0.30",
     "i18next": "^27.1.1",

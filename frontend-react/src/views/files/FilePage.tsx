@@ -197,7 +197,7 @@ export default function FilePage({
     // The arrows of a focused player seek or change the volume.
     if (
       event.target instanceof Element &&
-      event.target.closest("video, audio") !== null
+      event.target.closest("video, audio, [data-player]") !== null
     ) {
       return;
     }

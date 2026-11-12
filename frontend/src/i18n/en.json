@@ -66,11 +66,7 @@
     "fullSize": "Show full size",
     "reducedSize": "Show reduced size",
     "startSlideshow": "Start slideshow",
-    "stopSlideshow": "Stop slideshow",
-    "skipBack": "Back {seconds} seconds",
-    "skipForward": "Forward {seconds} seconds",
-    "playbackSpeed": "Playback speed",
-    "pictureInPicture": "Picture in picture"
+    "stopSlideshow": "Stop slideshow"
   },
   "download": {
     "downloadFile": "Download File",

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import FileViewer from "@/viewers/FileViewer";
@@ -71,6 +71,21 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(play);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  // jsdom's track lists are no EventTargets, which the player listens to.
+  for (const list of ["textTracks", "audioTracks", "videoTracks"] as const) {
+    if (!(list in HTMLMediaElement.prototype)) continue;
+    vi.spyOn(
+      HTMLMediaElement.prototype as unknown as Record<typeof list, unknown>,
+      list,
+      "get"
+    ).mockImplementation(() =>
+      Object.assign(new EventTarget(), {
+        length: 0,
+        getTrackById: () => null,
+        *[Symbol.iterator]() {},
+      })
+    );
+  }
 });
 
 afterEach(() => {
@@ -89,7 +104,6 @@ describe("the video viewer", () => {
     );
     const element = video("movie.mp4");
     expect(element.getAttribute("src")).toBe(raw("movie.mp4"));
-    expect(element.controls).toBe(true);
     const tracks = [...element.querySelectorAll("track")];
     expect(
       tracks.map((track) => ({
@@ -204,6 +218,53 @@ describe("the video viewer", () => {
     expect(element.currentTime).toBe(0);
   });
 
+  it("catches up on what loaded before the video was in the page", () => {
+    // A Suspense boundary holds the rendered video back for a moment, while
+    // it loads, and React drops the events it fires until it is in the page.
+    savePosition(new URL(raw("early.mp4")).pathname, modified, 125, 600);
+    const media = HTMLMediaElement.prototype;
+    vi.spyOn(media, "readyState", "get").mockReturnValue(
+      HTMLMediaElement.HAVE_METADATA
+    );
+    vi.spyOn(media, "duration", "get").mockReturnValue(600);
+    vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(
+      0
+    );
+    vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(
+      0
+    );
+    const first = render(
+      <VideoViewer file={file("early.mp4")} onFail={() => {}} />
+    );
+    const element = video("early.mp4");
+    expect(element.currentTime).toBe(125);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    // The event that comes after all does not restore it again.
+    element.currentTime = 200;
+    fireEvent.loadedMetadata(element);
+    expect(element.currentTime).toBe(200);
+    first.unmount();
+    expect(
+      loadPosition(new URL(raw("early.mp4")).pathname, modified, 600)
+    ).toBe(200);
+
+    vi.spyOn(media, "readyState", "get").mockReturnValue(
+      HTMLMediaElement.HAVE_NOTHING
+    );
+    // jsdom has no error property to spy on.
+    Object.defineProperty(media, "error", {
+      configurable: true,
+      get: () => ({ code: 4, message: "unsupported" }),
+    });
+    const onFail = vi.fn();
+    try {
+      render(<VideoViewer file={file("broken.mp4")} onFail={onFail} />);
+    } finally {
+      Reflect.deleteProperty(media, "error");
+    }
+    expect(onFail).toHaveBeenCalledOnce();
+  });
+
   it("forgets the position at the end of the video", () => {
     const { unmount } = render(
       <VideoViewer file={file("end.mp4")} onFail={() => {}} />
@@ -223,41 +284,61 @@ describe("the video viewer", () => {
     ).toBeNull();
   });
 
-  it("changes the speed, which holds for the next video", () => {
+  it("keeps the speed for the next video", () => {
     const { unmount } = render(
       <VideoViewer file={file("a.mp4")} onFail={() => {}} />
     );
-    loadMetadata(video("a.mp4"));
-    fireEvent.click(screen.getByRole("button", { name: /Playback speed/ }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "2×" }));
-    expect(video("a.mp4").playbackRate).toBe(2);
+    const first = video("a.mp4");
+    loadMetadata(first);
+    // What the player's speed menu does.
+    first.playbackRate = 2;
+    fireEvent.rateChange(first);
     unmount();
 
     render(<VideoViewer file={file("b.mp4")} onFail={() => {}} />);
-    expect(video("b.mp4").playbackRate).toBe(2);
-    expect(
-      screen.getByRole("button", { name: "Playback speed: 2×" })
-    ).toBeTruthy();
+    const second = video("b.mp4");
+    expect(second.playbackRate).toBe(2);
     fireEvent.keyDown(window, { key: "<" });
-    expect(video("b.mp4").playbackRate).toBe(1.5);
+    expect(second.playbackRate).toBe(1.5);
+    fireEvent.rateChange(second);
+    fireEvent.keyDown(window, { key: ">" });
+    fireEvent.keyDown(window, { key: ">" });
+    expect(second.playbackRate).toBe(2.5);
     // Back to normal for the other tests.
-    fireEvent.click(screen.getByRole("button", { name: /Playback speed/ }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "1×" }));
-    expect(video("b.mp4").playbackRate).toBe(1);
+    second.playbackRate = 1;
+    fireEvent.rateChange(second);
   });
 
-  it("skips, plays and mutes with the buttons and the keys", () => {
+  it("renders the player's controls over the video", () => {
     render(<VideoViewer file={file("movie.mp4")} onFail={() => {}} />);
     const element = video("movie.mp4");
-    const back = screen.getByRole("button", { name: "Back 10 seconds" });
-    expect((back as HTMLButtonElement).disabled).toBe(true);
+    // The skin draws the controls, not the browser.
+    expect(element.controls).toBe(false);
+    const player = element.closest("[data-player]");
+    expect(player).not.toBeNull();
+    // The others show where the browser has their feature, which jsdom has
+    // not (fullscreen, picture-in-picture, casting).
+    for (const name of ["Play", "Mute"]) {
+      expect(
+        player?.querySelector(`button[aria-label="${name}"]`),
+        name
+      ).not.toBeNull();
+    }
+  });
+
+  it("takes the player's keys on the rest of the page", () => {
+    render(<VideoViewer file={file("movie.mp4")} onFail={() => {}} />);
+    const element = video("movie.mp4");
+    fireEvent.keyDown(window, { key: "l" });
+    // Nothing to skip before the length is known.
+    expect(element.currentTime).toBe(0);
     loadMetadata(element);
+    Object.defineProperty(element, "readyState", {
+      value: HTMLMediaElement.HAVE_METADATA,
+      configurable: true,
+    });
     element.currentTime = 100;
 
-    fireEvent.click(screen.getByRole("button", { name: "Forward 10 seconds" }));
-    expect(element.currentTime).toBe(110);
-    fireEvent.click(back);
-    expect(element.currentTime).toBe(100);
     fireEvent.keyDown(window, { key: "l" });
     expect(element.currentTime).toBe(110);
     fireEvent.keyDown(window, { key: "j" });
@@ -269,7 +350,10 @@ describe("the video viewer", () => {
     fireEvent.keyDown(document.body, { key: " " });
     expect(play).toHaveBeenCalledTimes(2);
     // A space on a button presses the button only.
-    fireEvent.keyDown(back, { key: " " });
+    const button = document.createElement("button");
+    document.body.append(button);
+    fireEvent.keyDown(button, { key: " " });
+    button.remove();
     expect(play).toHaveBeenCalledTimes(2);
     // With Ctrl, the key is someone else's.
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -277,46 +361,16 @@ describe("the video viewer", () => {
 
     fireEvent.keyDown(window, { key: "m" });
     expect(element.muted).toBe(true);
-  });
+    // What the browser tells the player, which jsdom does not.
+    fireEvent.volumeChange(element);
 
-  it("toggles picture-in-picture where the browser has it", async () => {
-    Object.defineProperty(document, "pictureInPictureEnabled", {
-      value: true,
-      configurable: true,
-    });
-    const request = vi.fn(() => Promise.resolve({} as PictureInPictureWindow));
-    Object.defineProperty(
-      HTMLVideoElement.prototype,
-      "requestPictureInPicture",
-      {
-        value: request,
-        configurable: true,
-      }
-    );
-    try {
-      render(<VideoViewer file={file("movie.mp4")} onFail={() => {}} />);
-      const element = video("movie.mp4");
-      loadMetadata(element);
-      const button = screen.getByRole("button", {
-        name: "Picture in picture",
-      });
-      fireEvent.click(button);
-      expect(request).toHaveBeenCalledOnce();
-      act(() => {
-        element.dispatchEvent(new Event("enterpictureinpicture"));
-      });
-      expect(button.getAttribute("aria-pressed")).toBe("true");
-      act(() => {
-        element.dispatchEvent(new Event("leavepictureinpicture"));
-      });
-      expect(button.getAttribute("aria-pressed")).toBe("false");
-    } finally {
-      Reflect.deleteProperty(document, "pictureInPictureEnabled");
-      Reflect.deleteProperty(
-        HTMLVideoElement.prototype,
-        "requestPictureInPicture"
-      );
-    }
+    // Inside the player its own keys answer, once: these stay out of the way.
+    const player = element.closest<HTMLElement>("[data-player]");
+    expect(player).not.toBeNull();
+    fireEvent.keyDown(player as HTMLElement, { key: "m" });
+    expect(element.muted).toBe(false);
+    fireEvent.keyDown(player as HTMLElement, { key: "k" });
+    expect(play).toHaveBeenCalledTimes(3);
   });
 
   it("says when the browser shows no picture", () => {
