@@ -300,7 +300,8 @@ export default function FilePage({
             top: "50%",
             transform: "translateY(-50%)",
             ...placement,
-            zIndex: 1,
+            // Above what a viewer layers itself (Ace's gutter is at 4).
+            zIndex: 10,
             bgcolor: "action.selected",
             "&:hover": { bgcolor: "action.focus" },
           }}

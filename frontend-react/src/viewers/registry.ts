@@ -88,4 +88,40 @@ export const viewers: readonly ViewerEntry[] = [
     types: ["pdf"],
     load: () => import("./pdf/PdfViewer"),
   },
+  {
+    id: "text",
+    // Text that may not arrive as `text`: a file over the server's 10 MiB
+    // limit comes as `blob`, a TypeScript `.ts` or `.mts` file as `video`
+    // (MPEG-TS) and a playlist as `audio` from the host's MIME table. The
+    // viewer checks the start for binary content and gives up on it, so an
+    // MPEG-TS video shows the download card. Viewers of item 8 that take one
+    // of these (CSV, Markdown, JSON) go above this entry.
+    extensions: [
+      ".txt",
+      ".log",
+      ".csv",
+      ".tsv",
+      ".json",
+      ".jsonl",
+      ".ndjson",
+      ".geojson",
+      ".xml",
+      ".sql",
+      ".md",
+      ".yaml",
+      ".yml",
+      ".srt",
+      ".vtt",
+      ".diff",
+      ".patch",
+      ".ts",
+      ".mts",
+      ".cts",
+      ".m3u",
+      ".m3u8",
+      ".pls",
+    ],
+    types: ["text", "textImmutable"],
+    load: () => import("./text/TextViewer"),
+  },
 ];

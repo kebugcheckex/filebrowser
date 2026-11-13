@@ -8,7 +8,7 @@ import type { ViewerFile } from "./types";
  * uses it still honors EnableThumbs and ResizePreview.
  */
 export function userFile(
-  req: ResourceBase & { subtitles?: string[] }
+  req: ResourceBase & { subtitles?: string[]; content?: string }
 ): ViewerFile {
   return {
     resource: req,

@@ -8,7 +8,11 @@ import type { ComponentType } from "react";
  * same viewer works in both places.
  */
 export interface ViewerFile {
-  resource: ResourceBase & { subtitles?: string[] };
+  resource: ResourceBase & {
+    subtitles?: string[];
+    /** A text file's content, when the server sent it with the resource. */
+    content?: string;
+  };
   /** The content, served inline. Supports Range requests. */
   inlineURL: string;
   /** The content, served as an attachment. */

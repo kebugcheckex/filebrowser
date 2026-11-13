@@ -335,6 +335,11 @@
   "success": {
     "linkCopied": "Link copied!"
   },
+  "text": {
+    "wrap": "Wrap lines",
+    "ends": "Showing the first and last {size} of this {total} file.",
+    "omitted": "[… {size} not shown …]"
+  },
   "time": {
     "days": "Days",
     "hours": "Hours",
