@@ -145,6 +145,23 @@
       "inactivity": "You have been logged out due to inactivity."
     }
   },
+  "pdf": {
+    "page": "Page",
+    "ofPages": "of {count}",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "zoom": "Zoom",
+    "zoomAuto": "Automatic",
+    "zoomPageFit": "Fit page",
+    "zoomPageWidth": "Fit width",
+    "find": "Find in document",
+    "findPrevious": "Previous match",
+    "findNext": "Next match",
+    "matchCount": "{current} of {total}",
+    "notFound": "Not found",
+    "passwordPrompt": "This PDF is protected. Enter its password to open it.",
+    "wrongPassword": "Wrong password. Try again."
+  },
   "permanent": "Permanent",
   "prompts": {
     "copy": "Copy",

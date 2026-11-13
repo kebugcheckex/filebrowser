@@ -82,4 +82,10 @@ export const viewers: readonly ViewerEntry[] = [
     types: ["audio"],
     load: () => import("./audio/AudioViewer"),
   },
+  {
+    id: "pdf",
+    extensions: [".pdf"],
+    types: ["pdf"],
+    load: () => import("./pdf/PdfViewer"),
+  },
 ];
