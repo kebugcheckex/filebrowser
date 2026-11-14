@@ -21,7 +21,7 @@ import {
   noAuth,
   uiBaseURL,
 } from "@/utils/constants";
-import { classicUIURL } from "@/utils/uiSwitch";
+import { classicUIURL, saveUIPreference } from "@/utils/uiSwitch";
 
 // Same rule as canLogout in frontend/src/components/Sidebar.vue.
 const canLogout = !noAuth && (loginPage || logoutPage !== "/login");
@@ -51,6 +51,7 @@ export default function HeaderBar() {
             color="inherit"
             aria-label={t("sidebar.classicUI")}
             href={classicUIURL(baseURL, uiBaseURL, window.location)}
+            onClick={() => saveUIPreference("v1")}
           >
             <SwapHorizIcon />
           </IconButton>

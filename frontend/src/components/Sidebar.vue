@@ -143,7 +143,7 @@ import {
   loginPage,
   baseURL,
 } from "@/utils/constants";
-import { reactUIURL } from "@/utils/uiSwitch";
+import { reactUIURL, saveUIPreference } from "@/utils/uiSwitch";
 import { files as api } from "@/api";
 import ProgressBar from "@/components/ProgressBar.vue";
 import prettyBytes from "pretty-bytes";
@@ -216,6 +216,7 @@ export default {
       this.showHover("help");
     },
     toNewUI() {
+      saveUIPreference("v2");
       window.location.assign(reactUIURL(baseURL, window.location));
     },
     logout: auth.logout,

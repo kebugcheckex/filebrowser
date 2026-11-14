@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { classicUIURL } from "../utils/uiSwitch";
+import {
+  UI_PREFERENCE_KEY,
+  classicUIURL,
+  loadUIPreference,
+  saveUIPreference,
+} from "../utils/uiSwitch";
 
 const at = (pathname: string, search = "", hash = "") => ({
   pathname,
@@ -27,5 +32,24 @@ describe("classicUIURL", () => {
     ["/fb/", "/fb/v2/", at("/fb/v2/share/abc"), "/fb/share/abc"],
   ])("base %j ui %j maps %j", (base, uiBase, location, expected) => {
     expect(classicUIURL(base, uiBase, location)).toBe(expected);
+  });
+});
+
+describe("UI preference", () => {
+  it("is null until the user switches", () => {
+    expect(loadUIPreference()).toBeNull();
+  });
+
+  it("remembers the last switch", () => {
+    saveUIPreference("v1");
+    expect(localStorage.getItem(UI_PREFERENCE_KEY)).toBe("v1");
+    expect(loadUIPreference()).toBe("v1");
+    saveUIPreference("v2");
+    expect(loadUIPreference()).toBe("v2");
+  });
+
+  it("ignores unknown values", () => {
+    localStorage.setItem(UI_PREFERENCE_KEY, "v3");
+    expect(loadUIPreference()).toBeNull();
   });
 });

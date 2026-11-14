@@ -1,3 +1,10 @@
+// localStorage key holding the UI the user last switched to: "v1" for the
+// classic Vue UI, "v2" for this UI. Both UIs share the origin and read the
+// same key; must match uiPreferenceKey in frontend/src/utils/uiSwitch.ts.
+export const UI_PREFERENCE_KEY = "filebrowser:ui";
+
+export type UIVersion = "v1" | "v2";
+
 type PageLocation = Pick<Location, "pathname" | "search" | "hash">;
 
 /**
@@ -21,4 +28,22 @@ export function classicUIURL(
     path = "/" + path;
   }
   return `${base}${path}${location.search}${location.hash}`;
+}
+
+/** The UI the user last switched to, or null if they never switched. */
+export function loadUIPreference(): UIVersion | null {
+  try {
+    const value = localStorage.getItem(UI_PREFERENCE_KEY);
+    return value === "v1" || value === "v2" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveUIPreference(version: UIVersion) {
+  try {
+    localStorage.setItem(UI_PREFERENCE_KEY, version);
+  } catch {
+    // Storage is blocked; the switch still happens, it is just not remembered.
+  }
 }

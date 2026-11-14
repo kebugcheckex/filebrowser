@@ -1,4 +1,5 @@
-import { disableExternal } from "@/utils/constants";
+import { baseURL, disableExternal } from "@/utils/constants";
+import { loadUIPreference, reactUIURL } from "@/utils/uiSwitch";
 import { createApp } from "vue";
 import VueNumberInput from "@chenfengyuan/vue-number-input";
 import VueLazyload from "vue-lazyload";
@@ -20,6 +21,13 @@ import duration from "dayjs/plugin/duration";
 
 import "./css/styles.css";
 
+// The user last switched to the React UI: open the same page there instead.
+// Checked before the router starts navigating, which may rewrite the URL.
+const switchToReactUI = loadUIPreference() === "v2";
+if (switchToReactUI) {
+  window.location.replace(reactUIURL(baseURL, window.location));
+}
+
 // register dayjs plugins globally
 dayjs.extend(localizedFormat);
 dayjs.extend(relativeTime);
@@ -39,7 +47,11 @@ app.use(Toast, {
 
 app.use(i18n);
 app.use(pinia);
-app.use(router);
+// Installing the router starts the first navigation; skip it, and the mount
+// below, while the browser leaves for the React UI.
+if (!switchToReactUI) {
+  app.use(router);
+}
 
 app.mixin({
   mounted() {
@@ -103,4 +115,6 @@ app.provide("$showError", (error: Error | string, displayReport = true) => {
   );
 });
 
-router.isReady().then(() => app.mount("#app"));
+if (!switchToReactUI) {
+  router.isReady().then(() => app.mount("#app"));
+}
