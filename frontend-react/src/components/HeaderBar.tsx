@@ -6,18 +6,22 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import LoginIcon from "@mui/icons-material/Login";
 import LogoutIcon from "@mui/icons-material/Logout";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import { useTranslation } from "react-i18next";
-import { Link as RouterLink } from "react-router";
+import { Link as RouterLink, useLocation } from "react-router";
 import { useAuthStore } from "@/stores/auth";
 import { logout } from "@/utils/auth";
 import {
+  baseURL,
   hideLoginButton,
   loginPage,
   logoURL,
   logoutPage,
   name,
   noAuth,
+  uiBaseURL,
 } from "@/utils/constants";
+import { classicUIURL } from "@/utils/uiSwitch";
 
 // Same rule as canLogout in frontend/src/components/Sidebar.vue.
 const canLogout = !noAuth && (loginPage || logoutPage !== "/login");
@@ -25,6 +29,10 @@ const canLogout = !noAuth && (loginPage || logoutPage !== "/login");
 export default function HeaderBar() {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
+  // Subscribes to navigation so the link below follows the current page. The
+  // URL is read from window.location to keep the path encoded as the browser
+  // has it.
+  useLocation();
 
   return (
     <AppBar position="sticky">
@@ -38,6 +46,15 @@ export default function HeaderBar() {
         <Typography variant="h6" component="h1" noWrap sx={{ flex: 1 }}>
           {name}
         </Typography>
+        <Tooltip title={t("sidebar.classicUI")}>
+          <IconButton
+            color="inherit"
+            aria-label={t("sidebar.classicUI")}
+            href={classicUIURL(baseURL, uiBaseURL, window.location)}
+          >
+            <SwapHorizIcon />
+          </IconButton>
+        </Tooltip>
         {user !== null && canLogout && (
           <Tooltip title={t("sidebar.logout")}>
             <IconButton

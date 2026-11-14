@@ -85,6 +85,16 @@
       </router-link>
     </template>
 
+    <button
+      @click="toNewUI"
+      class="action"
+      :aria-label="$t('sidebar.newUI')"
+      :title="$t('sidebar.newUI')"
+    >
+      <i class="material-icons">swap_horiz</i>
+      <span>{{ $t("sidebar.newUI") }}</span>
+    </button>
+
     <div
       class="credits"
       v-if="isFiles && !disableUsedPercentage"
@@ -131,7 +141,9 @@ import {
   noAuth,
   logoutPage,
   loginPage,
+  baseURL,
 } from "@/utils/constants";
+import { reactUIURL } from "@/utils/uiSwitch";
 import { files as api } from "@/api";
 import ProgressBar from "@/components/ProgressBar.vue";
 import prettyBytes from "pretty-bytes";
@@ -202,6 +214,9 @@ export default {
     },
     help() {
       this.showHover("help");
+    },
+    toNewUI() {
+      window.location.assign(reactUIURL(baseURL, window.location));
     },
     logout: auth.logout,
   },

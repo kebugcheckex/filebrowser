@@ -325,6 +325,7 @@
   },
   "sidebar": {
     "diskUsed": "{used} of {total} used",
+    "classicUI": "Classic UI",
     "help": "Help",
     "hugoNew": "Hugo New",
     "login": "Login",
@@ -332,6 +333,7 @@
     "myFiles": "My files",
     "newFile": "New file",
     "newFolder": "New folder",
+    "newUI": "New UI",
     "preview": "Preview",
     "settings": "Settings",
     "signup": "Signup",
