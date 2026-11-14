@@ -145,6 +145,11 @@
       "inactivity": "You have been logged out due to inactivity."
     }
   },
+  "markdown": {
+    "source": "Show the source",
+    "externalBlocked": "Images from other sites are not loaded.",
+    "loadExternal": "Load them"
+  },
   "pdf": {
     "page": "Page",
     "ofPages": "of {count}",

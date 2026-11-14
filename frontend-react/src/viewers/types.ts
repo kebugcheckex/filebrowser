@@ -26,6 +26,13 @@ export interface ViewerFile {
   previewURL?: (size: "thumb" | "big") => string;
   /** The subtitles of a video. */
   subtitleURLs: string[];
+  /**
+   * The file's page in the app, for a viewer that opens the relative links
+   * of a document in the app: `url` is its route (`/files/...` or
+   * `/share/<hash>/...`), and `root` the route a link has to stay inside
+   * (`/files/` or `/share/<hash>/`).
+   */
+  page?: { url: string; root: string };
 }
 
 export interface ViewerProps {

@@ -89,6 +89,13 @@ export const viewers: readonly ViewerEntry[] = [
     load: () => import("./pdf/PdfViewer"),
   },
   {
+    id: "markdown",
+    // Above the text viewer, which takes `.md` too. The others arrive as
+    // `text` or, where the host's MIME table does not know them, `blob`.
+    extensions: [".md", ".markdown", ".mdown", ".mkd", ".mkdn"],
+    load: () => import("./markdown/MarkdownViewer"),
+  },
+  {
     id: "text",
     // Text that may not arrive as `text`: a file over the server's 10 MiB
     // limit comes as `blob`, a TypeScript `.ts` or `.mts` file as `video`

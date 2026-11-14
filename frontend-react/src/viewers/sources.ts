@@ -19,6 +19,7 @@ export function userFile(
       previewURL: (size: "thumb" | "big") => api.getPreviewURL(req, size),
     }),
     subtitleURLs: api.getSubtitlesURL(req),
+    ...(req.url && { page: { url: req.url, root: "/files/" } }),
   };
 }
 
@@ -33,5 +34,6 @@ export function sharedFile(access: ShareAccess, req: Resource): ViewerFile {
     downloadURL: pub.getDownloadURL(access, req.path),
     viewURL: pub.getViewURL(access, req.path),
     subtitleURLs: [],
+    ...(req.url && { page: { url: req.url, root: `/share/${access.hash}/` } }),
   };
 }
