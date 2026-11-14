@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
@@ -23,7 +30,15 @@ const TextEditor = lazy(() => import("./TextEditor"));
  * the color scheme. A file the server sends as `blob` because it is over its
  * 10 MiB limit shows its first and last MiB.
  */
-export default function TextViewer({ file, onFail }: ViewerProps) {
+export default function TextViewer({
+  file,
+  onFail,
+  actions,
+}: ViewerProps & {
+  /** More buttons at the end of the toolbar, for a viewer that shows the
+   *  source of its file here (the HTML viewer's toggle back). */
+  actions?: ReactNode;
+}) {
   const { t } = useTranslation();
   const [loaded, setLoaded] = useState<LoadedText | null>(null);
   const [wrap, setWrap] = useState(loadWrap);
@@ -102,6 +117,7 @@ export default function TextViewer({ file, onFail }: ViewerProps) {
             <WrapTextIcon fontSize="small" />
           </IconButton>
         </Tooltip>
+        {actions}
       </Box>
       <Suspense fallback={<FilesLoading />}>
         <TextEditor

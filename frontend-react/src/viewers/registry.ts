@@ -96,6 +96,13 @@ export const viewers: readonly ViewerEntry[] = [
     load: () => import("./markdown/MarkdownViewer"),
   },
   {
+    id: "html",
+    // Above the text viewer, which takes the `text` type HTML arrives as.
+    // The same extensions the download card opens through the view handler.
+    extensions: [".html", ".htm", ".htmls", ".htx"],
+    load: () => import("./html/HtmlViewer"),
+  },
+  {
     id: "text",
     // Text that may not arrive as `text`: a file over the server's 10 MiB
     // limit comes as `blob`, a TypeScript `.ts` or `.mts` file as `video`
