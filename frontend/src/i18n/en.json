@@ -305,6 +305,8 @@
     "shareManagement": "Share Management",
     "shareDeleted": "Share deleted!",
     "singleClick": "Use single clicks to open files and directories",
+    "showCheckboxes": "Show a checkbox on each item",
+    "showCheckboxesHelp": "With checkboxes, a click opens an item. Without them, a click selects it and a double click opens it.",
     "themes": {
       "default": "System default",
       "dark": "Dark",

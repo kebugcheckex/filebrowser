@@ -13,7 +13,8 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import FileIcon from "@/components/files/FileIcon";
 import { fullTime, humanSize, humanTime } from "@/components/files/format";
-import { clickSelection } from "@/views/files/selection";
+import { usePreferencesStore } from "@/stores/preferences";
+import { clickOpens, clickSelection } from "@/views/files/selection";
 
 /** How many rows show at first, and how many more each "+" click adds. */
 export const SHARE_PAGE_SIZE = 100;
@@ -23,7 +24,8 @@ const hideOnPhone = { display: { xs: "none", sm: "table-cell" } };
 /**
  * The read-only listing of a shared folder, like the listing in Share.vue:
  * a click selects, Ctrl or Cmd and Shift add to the selection, a double
- * click or Enter opens. Folders come first, as in the files listing.
+ * click or Enter opens. With checkboxes shown, a click opens instead.
+ * Folders come first, as in the files listing.
  */
 export default function ShareListing({
   req,
@@ -37,6 +39,7 @@ export default function ShareListing({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [limit, setLimit] = useState(SHARE_PAGE_SIZE);
+  const checkboxes = usePreferencesStore((state) => state.showCheckboxes);
   const items = useMemo(
     () => [
       ...req.items.filter((item) => item.isDir),
@@ -109,19 +112,23 @@ export default function ShareListing({
       <Table size="small" aria-label={t("files.files")}>
         <TableHead>
           <TableRow sx={{ "& th": { whiteSpace: "nowrap" } }}>
-            <TableCell padding="checkbox">
-              <Checkbox
-                size="small"
-                checked={selected.length === items.length}
-                indeterminate={
-                  selected.length > 0 && selected.length < items.length
-                }
-                onChange={(event) =>
-                  onSelect(event.target.checked ? order : [])
-                }
-                slotProps={{ input: { "aria-label": t("buttons.selectAll") } }}
-              />
-            </TableCell>
+            {checkboxes && (
+              <TableCell padding="checkbox">
+                <Checkbox
+                  size="small"
+                  checked={selected.length === items.length}
+                  indeterminate={
+                    selected.length > 0 && selected.length < items.length
+                  }
+                  onChange={(event) =>
+                    onSelect(event.target.checked ? order : [])
+                  }
+                  slotProps={{
+                    input: { "aria-label": t("buttons.selectAll") },
+                  }}
+                />
+              </TableCell>
+            )}
             <TableCell>{t("files.name")}</TableCell>
             <TableCell align="right" sx={{ width: "8em" }}>
               {t("files.size")}
@@ -140,8 +147,7 @@ export default function ShareListing({
               aria-selected={selected.includes(item.index)}
               selected={selected.includes(item.index)}
               onClick={(event) => {
-                // detail counts the clicks or taps in a row.
-                if (event.detail > 1) {
+                if (clickOpens(event, { checkboxes, singleClick: false })) {
                   open(item);
                   return;
                 }
@@ -155,20 +161,22 @@ export default function ShareListing({
               onKeyDown={(event) => onKeyDown(event, item)}
               sx={{ cursor: "pointer", userSelect: "none" }}
             >
-              <TableCell padding="checkbox">
-                <Checkbox
-                  size="small"
-                  checked={selected.includes(item.index)}
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={() => toggle(item.index)}
-                  tabIndex={-1}
-                  slotProps={{
-                    input: {
-                      "aria-label": `${t("buttons.select")} ${item.name}`,
-                    },
-                  }}
-                />
-              </TableCell>
+              {checkboxes && (
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    size="small"
+                    checked={selected.includes(item.index)}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={() => toggle(item.index)}
+                    tabIndex={-1}
+                    slotProps={{
+                      input: {
+                        "aria-label": `${t("buttons.select")} ${item.name}`,
+                      },
+                    }}
+                  />
+                </TableCell>
+              )}
               <TableCell sx={{ maxWidth: 0, width: "100%" }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
                   <FileIcon

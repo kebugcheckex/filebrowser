@@ -49,6 +49,7 @@ import UploadButton from "@/components/files/UploadButton";
 import { fullTime, humanSize, humanTime } from "@/components/files/format";
 import { useAuthStore } from "@/stores/auth";
 import { useClipboardStore } from "@/stores/clipboard";
+import { usePreferencesStore } from "@/stores/preferences";
 import { showError } from "@/stores/notifications";
 import { enableThumbs } from "@/utils/constants";
 import { inputFiles, scanFiles } from "@/utils/upload";
@@ -57,7 +58,7 @@ import ListingActions, {
   type Action,
 } from "@/views/files/ListingActions";
 import { openFolder, reloadListing } from "@/views/files/navigation";
-import { clickSelection } from "@/views/files/selection";
+import { clickOpens, clickSelection } from "@/views/files/selection";
 import { isForSomethingElse } from "@/views/files/keys";
 import {
   nextSorting,
@@ -123,6 +124,7 @@ export default function FileListing({
   const updateUser = useAuthStore((state) => state.updateUser);
   const perm = user?.perm;
   const viewMode = user?.viewMode ?? "list";
+  const checkboxes = usePreferencesStore((state) => state.showCheckboxes);
   const items = useMemo(() => orderItems(req.items), [req.items]);
   const [selected, setSelected] = useState<number[]>(
     preselect === -1 ? [] : [preselect]
@@ -505,12 +507,11 @@ export default function FileListing({
     );
 
   const onItemClick = (event: MouseEvent, item: ResourceItem) => {
-    // detail counts the clicks or taps in a row, so a double tap opens on
-    // touch screens too.
-    const toggling = event.ctrlKey || event.metaKey;
     if (
-      event.detail > 1 ||
-      (user?.singleClick && !toggling && !event.shiftKey)
+      clickOpens(event, {
+        checkboxes,
+        singleClick: user?.singleClick === true,
+      })
     ) {
       open(item);
       return;
@@ -520,7 +521,7 @@ export default function FileListing({
         selected,
         items.map((i) => i.index),
         item.index,
-        { toggle: toggling, range: event.shiftKey }
+        { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey }
       )
     );
   };
@@ -802,7 +803,7 @@ export default function FileListing({
     <Table size="small" aria-label={t("files.files")}>
       <TableHead>
         <TableRow sx={{ "& th": { whiteSpace: "nowrap" } }}>
-          <TableCell padding="checkbox">{selectAll}</TableCell>
+          {checkboxes && <TableCell padding="checkbox">{selectAll}</TableCell>}
           <TableCell sortDirection={sortCell("name")}>
             {sortLabel("name", t("files.name"), nameTitle)}
           </TableCell>
@@ -830,7 +831,9 @@ export default function FileListing({
             {...itemProps(item)}
             sx={itemSx(item)}
           >
-            <TableCell padding="checkbox">{itemCheckbox(item)}</TableCell>
+            {checkboxes && (
+              <TableCell padding="checkbox">{itemCheckbox(item)}</TableCell>
+            )}
             <TableCell sx={{ maxWidth: 0, width: "100%" }}>
               <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
                 <FileIcon
@@ -914,7 +917,7 @@ export default function FileListing({
           borderColor: "divider",
         }}
       >
-        {selectAll}
+        {checkboxes && selectAll}
         <Typography variant="body2" component="span">
           {sortLabel("name", t("files.name"), nameTitle)}
         </Typography>
@@ -963,16 +966,18 @@ export default function FileListing({
                 "&:hover": { bgcolor: "action.hover" },
               }}
             >
-              <Box
-                sx={{
-                  position: gallery ? "absolute" : "static",
-                  top: 0,
-                  left: 0,
-                  zIndex: 1,
-                }}
-              >
-                {itemCheckbox(item)}
-              </Box>
+              {checkboxes && (
+                <Box
+                  sx={{
+                    position: gallery ? "absolute" : "static",
+                    top: 0,
+                    left: 0,
+                    zIndex: 1,
+                  }}
+                >
+                  {itemCheckbox(item)}
+                </Box>
+              )}
               {visual(item)}
               <Box
                 sx={{

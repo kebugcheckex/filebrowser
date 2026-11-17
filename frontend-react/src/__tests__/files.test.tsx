@@ -14,6 +14,7 @@ import { createAppRouter } from "@/router";
 import { useAuthStore } from "@/stores/auth";
 import { useClipboardStore } from "@/stores/clipboard";
 import { useNotificationStore } from "@/stores/notifications";
+import { usePreferencesStore } from "@/stores/preferences";
 import { abortUploads, useUploadStore } from "@/stores/upload";
 import { makeToken } from "@/test/jwt";
 import { controlledStream } from "@/test/stream";
@@ -172,7 +173,7 @@ describe("the file listing", () => {
       within(table)
         .getAllByRole("row")
         .slice(1)
-        .map((tr) => tr.querySelector("td:nth-child(2)")?.textContent)
+        .map((tr) => tr.querySelector("td:nth-child(1)")?.textContent)
     ).toEqual(["docs", "a#b", "report.pdf", "notes.txt"]);
     expect(within(row("report.pdf")).getByText("2 KiB")).toBeTruthy();
     expect(within(row("docs")).getByText("—")).toBeTruthy();
@@ -523,7 +524,7 @@ describe("file actions", () => {
     expect(changes).toEqual([]);
   });
 
-  it("toggles with Ctrl, the checkboxes and Ctrl+A", async () => {
+  it("toggles with Ctrl and Ctrl+A without checkboxes", async () => {
     loggedIn();
     serve(dir("/", root));
     await boot("/fb/v2/files/");
@@ -536,7 +537,40 @@ describe("file actions", () => {
     fireEvent.click(screen.getByText("docs"), { detail: 1, metaKey: true });
     expect(row("docs").getAttribute("aria-selected")).toBe("false");
     expect(row("notes.txt").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("checkbox")).toBeNull();
 
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    expect(
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .every((tr) => tr.getAttribute("aria-selected") === "true")
+    ).toBe(true);
+  });
+
+  it("shows checkboxes when the settings ask for them", async () => {
+    loggedIn();
+    serve(dir("/", root), dir("/docs/"));
+    await boot("/fb/v2/files/");
+
+    await screen.findByText("docs");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("switch", {
+        name: "Show a checkbox on each item",
+      })
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(usePreferencesStore.getState().showCheckboxes).toBe(true);
+
+    fireEvent.click(screen.getByText("notes.txt"), {
+      detail: 1,
+      ctrlKey: true,
+    });
+    expect(row("notes.txt").getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("checkbox", { name: "Select a#b" }));
     expect(row("a#b").getAttribute("aria-selected")).toBe("true");
     expect(row("notes.txt").getAttribute("aria-selected")).toBe("true");
@@ -552,6 +586,11 @@ describe("file actions", () => {
         .slice(1)
         .every((tr) => tr.getAttribute("aria-selected") === "false")
     ).toBe(true);
+
+    // With checkboxes to select with, a plain click opens.
+    fireEvent.click(screen.getByText("docs"), { detail: 1 });
+    expect(await screen.findByText("It feels lonely here...")).toBeTruthy();
+    expect(where()).toBe("/fb/v2/files/docs/");
   });
 
   it("renames with F2 and refuses a name that is taken", async () => {

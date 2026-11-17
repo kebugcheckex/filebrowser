@@ -1,5 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { defaultPreferences, usePreferencesStore } from "@/stores/preferences";
 
 // What http/static.go injects for a server without a BaseURL, using JSON auth.
 // A test file that needs other values assigns them in vi.hoisted(), which runs
@@ -46,5 +47,6 @@ window.matchMedia ??= (query: string) =>
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  usePreferencesStore.setState(defaultPreferences);
   document.cookie = "auth=; Max-Age=0; Path=/";
 });

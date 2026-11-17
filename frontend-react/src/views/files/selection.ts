@@ -26,3 +26,19 @@ export function clickSelection(
   }
   return [index];
 }
+
+/**
+ * Whether a click on a listing item opens it rather than changing the
+ * selection. A double click (`detail` counts the clicks or taps in a row)
+ * always opens. A plain click opens when the items have checkboxes to select
+ * them with, or when the user chose single clicks; Ctrl, Cmd and Shift clicks
+ * always select.
+ */
+export function clickOpens(
+  event: Pick<MouseEvent, "detail" | "ctrlKey" | "metaKey" | "shiftKey">,
+  { checkboxes, singleClick }: { checkboxes: boolean; singleClick: boolean }
+): boolean {
+  if (event.detail > 1) return true;
+  const modified = event.ctrlKey || event.metaKey || event.shiftKey;
+  return !modified && (checkboxes || singleClick);
+}
