@@ -8,8 +8,8 @@ import { FakeXHR } from "@/test/xhr";
 vi.hoisted(() => {
   Object.assign(window.FileBrowser, {
     BaseURL: "/fb",
-    UIBaseURL: "/fb/v2",
-    StaticURL: "/fb/v2/static",
+    UIBaseURL: "/fb",
+    StaticURL: "/fb/static",
     TusSettings: { chunkSize: 1024, retryCount: 3 },
   });
 });

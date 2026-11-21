@@ -10,25 +10,12 @@ vars:
     -v ./CONTRIBUTING.md:/docs/docs/contributing.md
 
 tasks:
-  build:frontend:vue:
-    desc: Build the Vue UI assets (served at /)
-    dir: frontend
-    cmds:
-      - pnpm install --frozen-lockfile
-      - pnpm run build
-
-  build:frontend:react:
-    desc: Build the React UI assets (served at /v2/)
+  build:frontend:
+    desc: Build the React UI assets. The retired Vue UI in frontend/ is not built.
     dir: frontend-react
     cmds:
       - pnpm install --frozen-lockfile
       - pnpm run build
-
-  build:frontend:
-    desc: Build frontend assets for both UIs
-    cmds:
-      - task: build:frontend:vue
-      - task: build:frontend:react
 
   build:backend:
     desc: Build backend binary

@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
-import Link from "@mui/material/Link";
 import Tooltip from "@mui/material/Tooltip";
-import Typography from "@mui/material/Typography";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import CloseIcon from "@mui/icons-material/Close";
@@ -22,7 +20,6 @@ import RenameDialog from "@/components/files/RenameDialog";
 import ShareDialog from "@/components/files/ShareDialog";
 import { useAuthStore } from "@/stores/auth";
 import { showError } from "@/stores/notifications";
-import { baseURL } from "@/utils/constants";
 import { removeLastDir } from "@/utils/url";
 import { findCover } from "@/viewers/cover";
 import FileViewer from "@/viewers/FileViewer";
@@ -344,15 +341,6 @@ export default function FilePage({
           cover={cover}
           onDownload={download}
           dateFormat={dateFormat}
-          fallback={
-            <Typography variant="body2" color="text.secondary">
-              Open this file in the{" "}
-              <Link href={`${baseURL}${location.pathname}${location.search}`}>
-                current UI
-              </Link>
-              .
-            </Typography>
-          }
         />
         {side(t("buttons.next"), next, <ChevronRightIcon />, { right: 8 })}
       </Box>

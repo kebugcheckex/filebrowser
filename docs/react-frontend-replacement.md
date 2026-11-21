@@ -4,7 +4,7 @@
 | --- | --- |
 | Author | _unassigned_ |
 | Date | 2026-11-08, revised 2026-11-09 |
-| Status | Draft |
+| Status | Cut over 2026-11-20 (see [Cutover and deletion](#cutover-and-deletion)) |
 | Module | `github.com/filebrowser/filebrowser/v2` |
 | Audience | Engineers working in this fork |
 
@@ -102,6 +102,8 @@ flowchart LR
 **Links handed to other people** use the canonical paths. Share links stay `<BaseURL>/share/<hash>` (the copied `createURL`), not `/v2/share/...`. Before cutover they open in Vue. After cutover they open in React. A link should not depend on which UI created it.
 
 ### Cutover and deletion
+
+> **What happened (2026-11-20).** The cutover skipped the `/v1` soak and went straight to retiring Vue. The React UI is served at `/`. `/v2` and `/v2/*` redirect (302) to the same path without the prefix. The Vue dist is no longer built or embedded: `frontend/assets.go` is gone, `task build:frontend` builds only `frontend-react/`, and CI no longer lints or tests `frontend/`. The React "Classic UI" switch and the "open in the current UI" links were removed, so pages React lacks (the settings pages, previews for some types) have no fallback. The Vue source stays in `frontend/` for reference, and `frontend/src/i18n/` remains the translation source, so the catalogs and `transifex.yml` did not move. The plan below is kept as it was written.
 
 Cutover is the maintainer's call, not a checklist. When it happens:
 

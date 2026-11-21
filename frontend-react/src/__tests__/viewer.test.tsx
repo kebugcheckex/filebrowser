@@ -12,12 +12,12 @@ import { viewers as testViewers } from "@/test/viewers";
 import { findViewer } from "@/viewers/select";
 import { adjacentFiles } from "@/views/files/adjacent";
 
-// A server started with --baseURL /fb: this UI at /fb/v2, the API at /fb/api.
+// A server started with --baseURL /fb: this UI at /fb and the API at /fb/api.
 vi.hoisted(() => {
   Object.assign(window.FileBrowser, {
     BaseURL: "/fb",
-    UIBaseURL: "/fb/v2",
-    StaticURL: "/fb/v2/static",
+    UIBaseURL: "/fb",
+    StaticURL: "/fb/static",
   });
 });
 
@@ -108,7 +108,7 @@ function loggedIn(perm: Partial<Permissions> = {}) {
 
 async function boot(path: string) {
   window.history.replaceState(null, "", path);
-  const router = createAppRouter("/fb/v2");
+  const router = createAppRouter("/fb");
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -199,7 +199,7 @@ describe("the file viewer page", () => {
   it("shows an image inline and falls back to the download when it fails", async () => {
     loggedIn();
     serveDocs();
-    await boot("/fb/v2/files/docs/a.png");
+    await boot("/fb/files/docs/a.png");
 
     const image = await screen.findByRole("img", { name: "a.png" });
     expect(image.getAttribute("src")).toBe(
@@ -222,7 +222,7 @@ describe("the file viewer page", () => {
       get("/fb/api/resources/x.bad", () => Response.json(fileBody("/x.bad"))),
       get("/fb/api/resources/x.boom", () => Response.json(fileBody("/x.boom")))
     );
-    const router = await boot("/fb/v2/files/x.bad");
+    const router = await boot("/fb/files/x.bad");
 
     expect(await screen.findByRole("region", { name: "x.bad" })).toBeTruthy();
 
@@ -233,7 +233,7 @@ describe("the file viewer page", () => {
   it("loads nothing without the download permission", async () => {
     loggedIn({ download: false });
     serveDocs();
-    await boot("/fb/v2/files/docs/a.png");
+    await boot("/fb/files/docs/a.png");
 
     const card = await screen.findByRole("region", { name: "a.png" });
     expect(
@@ -247,7 +247,7 @@ describe("the file viewer page", () => {
   it("goes through the folder's files and back to the folder", async () => {
     loggedIn();
     serveDocs();
-    await boot("/fb/v2/files/docs/");
+    await boot("/fb/files/docs/");
 
     fireEvent.click(await screen.findByText("a.png"), { detail: 2 });
     await screen.findByRole("img", { name: "a.png" });
@@ -257,7 +257,7 @@ describe("the file viewer page", () => {
 
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(await screen.findByRole("region", { name: "b.txt" })).toBeTruthy();
-    expect(where()).toBe("/fb/v2/files/docs/b.txt");
+    expect(where()).toBe("/fb/files/docs/b.txt");
 
     fireEvent.click(button("Next"));
     await screen.findByRole("img", { name: "c.png" });
@@ -278,14 +278,14 @@ describe("the file viewer page", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     const row = (await screen.findByText("a.png")).closest("tr")!;
-    expect(where()).toBe("/fb/v2/files/docs/");
+    expect(where()).toBe("/fb/files/docs/");
     expect(row.getAttribute("aria-selected")).toBe("true");
   });
 
   it("plays a slideshow through the files of the same viewer", async () => {
     loggedIn();
     serveDocs();
-    await boot("/fb/v2/files/docs/a.png");
+    await boot("/fb/files/docs/a.png");
 
     // b.txt has another viewer, so the slideshow skips it.
     expect(await screen.findByText("next: c.png")).toBeTruthy();
@@ -293,7 +293,7 @@ describe("the file viewer page", () => {
     fireEvent.click(button("Slide"));
 
     await screen.findByRole("img", { name: "c.png" });
-    expect(where()).toBe("/fb/v2/files/docs/c.png");
+    expect(where()).toBe("/fb/files/docs/c.png");
     expect(screen.getByText("next: none")).toBeTruthy();
     // The new page goes on playing.
     fireEvent.click(button("Stop slideshow"));
@@ -322,18 +322,18 @@ describe("the file viewer page", () => {
         )
       )
     );
-    await boot("/fb/v2/files/art/y.png");
+    await boot("/fb/files/art/y.png");
 
     expect(await screen.findByText("cover: Folder.JPG")).toBeTruthy();
     fireEvent.click(button("Slide back"));
     await screen.findByRole("img", { name: "x.png" });
-    expect(where()).toBe("/fb/v2/files/art/x.png");
+    expect(where()).toBe("/fb/files/art/x.png");
   });
 
   it("lists the folder itself when opened directly", async () => {
     loggedIn();
     serveDocs();
-    await boot("/fb/v2/files/docs/b.txt");
+    await boot("/fb/files/docs/b.txt");
 
     expect(await screen.findByRole("button", { name: "Next" })).toBeTruthy();
     expect(button("Previous")).toBeTruthy();
@@ -344,7 +344,7 @@ describe("the file viewer page", () => {
     loggedIn();
     serve(mutations);
     serveDocs();
-    await boot("/fb/v2/files/docs/a.png");
+    await boot("/fb/files/docs/a.png");
 
     await screen.findByRole("button", { name: "Next" });
     fireEvent.click(button("Delete"));
@@ -352,7 +352,7 @@ describe("the file viewer page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     await screen.findByRole("region", { name: "b.txt" });
-    expect(where()).toBe("/fb/v2/files/docs/b.txt");
+    expect(where()).toBe("/fb/files/docs/b.txt");
     expect(requests.filter((request) => request.method === "DELETE")).toEqual([
       { method: "DELETE", url: "/fb/api/resources/docs/a.png" },
     ]);
@@ -368,7 +368,7 @@ describe("the file viewer page", () => {
         Response.json({ checksums: { sha256: "0123abcd" } })
       )
     );
-    await boot("/fb/v2/files/docs/a.png");
+    await boot("/fb/files/docs/a.png");
 
     await screen.findByRole("img", { name: "a.png" });
     fireEvent.click(button("Info"));
@@ -392,7 +392,7 @@ describe("a shared file", () => {
         Response.json(fileBody("/photo.png", { type: "image" }))
       )
     );
-    await boot("/fb/v2/share/abc/photo.png");
+    await boot("/fb/share/abc/photo.png");
 
     const image = await screen.findByRole("img", { name: "photo.png" });
     expect(image.getAttribute("src")).toBe(

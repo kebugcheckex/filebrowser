@@ -1,4 +1,4 @@
-// Package frontendreact embeds the React UI that is served under /v2.
+// Package frontendreact embeds the React UI, which is served at the BaseURL.
 package frontendreact
 
 import "embed"

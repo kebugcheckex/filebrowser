@@ -12,5 +12,14 @@
     "gomodUpdateImportPaths",
     "gomodTidy"
   ],
-  "schedule": "* * * * 0,6"
+  "schedule": "* * * * 0,6",
+  "packageRules": [
+    {
+      "description": "The retired Vue UI in frontend/ is kept for reference only",
+      "matchFileNames": [
+        "frontend/**"
+      ],
+      "enabled": false
+    }
+  ]
 }

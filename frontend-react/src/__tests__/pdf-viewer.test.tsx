@@ -269,7 +269,7 @@ describe("the PDF viewer", () => {
     vi.stubEnv("DEV", false);
     nativeViewer(false);
     const { task, viewer } = await openInPdfJs();
-    const assets = `${origin}/v2/static/assets/pdfjs-6.5.438/`;
+    const assets = `${origin}/static/assets/pdfjs-6.5.438/`;
     expect(task.params).toMatchObject({
       cMapUrl: `${assets}cmaps/`,
       standardFontDataUrl: `${assets}standard_fonts/`,

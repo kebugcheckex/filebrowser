@@ -25,7 +25,6 @@ import (
 
 	"github.com/filebrowser/filebrowser/v2/auth"
 	"github.com/filebrowser/filebrowser/v2/diskcache"
-	"github.com/filebrowser/filebrowser/v2/frontend"
 	frontendreact "github.com/filebrowser/filebrowser/v2/frontend-react"
 	fbhttp "github.com/filebrowser/filebrowser/v2/http"
 	"github.com/filebrowser/filebrowser/v2/img"
@@ -233,17 +232,12 @@ user created with the credentials from options "username" and "password".`,
 			}
 		}
 
-		assetsFs, err := fs.Sub(frontend.Assets(), "dist")
+		assetsFs, err := fs.Sub(frontendreact.Assets(), "dist")
 		if err != nil {
 			panic(err)
 		}
 
-		reactAssetsFs, err := fs.Sub(frontendreact.Assets(), "dist")
-		if err != nil {
-			panic(err)
-		}
-
-		handler, err := fbhttp.NewHandler(imageService, fileCache, uploadCache, st.Storage, server, assetsFs, reactAssetsFs)
+		handler, err := fbhttp.NewHandler(imageService, fileCache, uploadCache, st.Storage, server, assetsFs)
 		if err != nil {
 			return err
 		}

@@ -31,9 +31,8 @@ yarn-error.log*
 bin/
 build/
 
-# Vue distributable files
-/frontend/dist/*
-!/frontend/dist/.gitkeep
+# Retired Vue UI distributable files (not embedded)
+/frontend/dist/
 
 # React distributable files
 /frontend-react/dist/*

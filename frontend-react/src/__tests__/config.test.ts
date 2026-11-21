@@ -8,7 +8,7 @@ describe("routerBasename", () => {
     ["/", "/"],
     ["/v2", "/v2"],
     ["/v2/", "/v2"],
-    ["/filebrowser/v2", "/filebrowser/v2"],
+    ["/filebrowser", "/filebrowser"],
   ])("maps %j to %j", (input, expected) => {
     expect(routerBasename(input)).toBe(expected);
   });

@@ -23,7 +23,6 @@ func NewHandler(
 	store *storage.Storage,
 	server *settings.Server,
 	assetsFs fs.FS,
-	reactAssetsFs fs.FS,
 ) (http.Handler, error) {
 	server.Clean()
 
@@ -34,26 +33,23 @@ func NewHandler(
 			next.ServeHTTP(w, r)
 		})
 	})
-	vueIndex, vueStatic := getStaticHandlers(store, server, assetsFs, "")
-	reactIndex, reactStatic := getStaticHandlers(store, server, reactAssetsFs, ReactUIPrefix)
+	index, static := getStaticHandlers(store, server, assetsFs)
 
 	monkey := func(fn handleFunc, prefix string) http.Handler {
 		return handle(fn, prefix, store, server)
 	}
 
 	r.HandleFunc("/health", healthHandler)
-	r.PathPrefix("/static").Handler(vueStatic)
-	r.PathPrefix(ReactUIPrefix + "/static").Handler(reactStatic)
-	// Both index documents are served from the not-found handler on purpose:
-	// mux middleware only runs for matched routes, so neither index gets the
-	// router CSP, which would block their inline boot script and manifest
-	// blob. Do not register ReactUIPrefix as a route.
+	r.PathPrefix("/static").Handler(static)
+	// The index document is served from the not-found handler on purpose: mux
+	// middleware only runs for matched routes, so the index does not get the
+	// router CSP, which would block its inline boot script and manifest blob.
 	r.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isUnderUIPrefix(r.URL.Path, ReactUIPrefix) {
-			reactIndex.ServeHTTP(w, r)
+		if isUnderUIPrefix(r.URL.Path, legacyUIPrefix) {
+			redirectFromLegacyUIPrefix(w, r, server.BaseURL)
 			return
 		}
-		vueIndex.ServeHTTP(w, r)
+		index.ServeHTTP(w, r)
 	})
 
 	api := r.PathPrefix("/api").Subrouter()

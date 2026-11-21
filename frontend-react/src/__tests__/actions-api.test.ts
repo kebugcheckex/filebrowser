@@ -4,7 +4,7 @@ import { useAuthStore } from "@/stores/auth";
 
 // A server started with --baseURL /fb.
 vi.hoisted(() => {
-  Object.assign(window.FileBrowser, { BaseURL: "/fb", UIBaseURL: "/fb/v2" });
+  Object.assign(window.FileBrowser, { BaseURL: "/fb", UIBaseURL: "/fb" });
 });
 
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;

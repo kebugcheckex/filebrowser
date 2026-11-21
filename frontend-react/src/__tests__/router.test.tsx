@@ -12,12 +12,12 @@ import { makeToken } from "@/test/jwt";
 import { withEmptyListings } from "@/test/resources";
 
 // A server started with --baseURL /filebrowser serves this UI under
-// /filebrowser/v2 and its API under /filebrowser/api.
+// /filebrowser and its API under /filebrowser/api.
 vi.hoisted(() => {
   Object.assign(window.FileBrowser, {
     BaseURL: "/filebrowser",
-    UIBaseURL: "/filebrowser/v2",
-    StaticURL: "/filebrowser/v2/static",
+    UIBaseURL: "/filebrowser",
+    StaticURL: "/filebrowser/static",
   });
 });
 
@@ -78,17 +78,15 @@ afterEach(() => {
 
 describe("relativeLocation", () => {
   it("strips the basename and keeps the encoded path and query", () => {
-    const request = new Request(
-      "http://host/filebrowser/v2/files/a%23b/?x=1#h"
-    );
-    expect(relativeLocation(request, "/filebrowser/v2")).toBe(
+    const request = new Request("http://host/filebrowser/files/a%23b/?x=1#h");
+    expect(relativeLocation(request, "/filebrowser")).toBe(
       "/files/a%23b/?x=1#h"
     );
   });
 
   it("maps the bare basename to the root path", () => {
-    const request = new Request("http://host/filebrowser/v2");
-    expect(relativeLocation(request, "/filebrowser/v2")).toBe("/");
+    const request = new Request("http://host/filebrowser");
+    expect(relativeLocation(request, "/filebrowser")).toBe("/");
   });
 
   it("leaves the path alone for a root basename", () => {
@@ -111,26 +109,24 @@ describe("safeRedirect", () => {
   });
 });
 
-describe("routing under the /filebrowser/v2 basename", () => {
+describe("routing under the /filebrowser basename", () => {
   it("sends a logged-out user to the login page with a redirect", async () => {
-    await boot("/filebrowser/v2/files/a%20b/");
+    await boot("/filebrowser/files/a%20b/");
 
     expect(await screen.findByLabelText("Username")).toBeTruthy();
-    expect(where()).toBe(
-      "/filebrowser/v2/login?redirect=%2Ffiles%2Fa%2520b%2F"
-    );
+    expect(where()).toBe("/filebrowser/login?redirect=%2Ffiles%2Fa%2520b%2F");
     expect(document.title).toBe("Login - File Browser");
   });
 
   it("logs in through the API under the BaseURL and follows the redirect", async () => {
     const token = makeToken({ username: "alice" });
     loginReturns(token);
-    await boot("/filebrowser/v2/files/a%20b/");
+    await boot("/filebrowser/files/a%20b/");
 
     await submitLogin("alice", "secret");
 
     expect(await screen.findByText(emptyListing)).toBeTruthy();
-    expect(where()).toBe("/filebrowser/v2/files/a%20b/");
+    expect(where()).toBe("/filebrowser/files/a%20b/");
     expect(fetchMock).toHaveBeenCalledWith(
       "/filebrowser/api/login",
       expect.objectContaining({
@@ -150,18 +146,18 @@ describe("routing under the /filebrowser/v2 basename", () => {
   it("does not follow a redirect that leaves the UI", async () => {
     loginReturns(makeToken());
     await boot(
-      "/filebrowser/v2/login?redirect=" + encodeURIComponent("//evil.example/")
+      "/filebrowser/login?redirect=" + encodeURIComponent("//evil.example/")
     );
 
     await submitLogin("alice", "secret");
 
     expect(await screen.findByText(emptyListing)).toBeTruthy();
-    expect(where()).toBe("/filebrowser/v2/files/");
+    expect(where()).toBe("/filebrowser/files/");
   });
 
   it("shows wrong credentials for a 403", async () => {
     mockFetch(() => new Response("403 Forbidden", { status: 403 }));
-    await boot("/filebrowser/v2/login");
+    await boot("/filebrowser/login");
 
     await submitLogin("alice", "wrong");
 
@@ -181,10 +177,10 @@ describe("routing under the /filebrowser/v2 basename", () => {
       return new Response("unexpected request", { status: 500 });
     });
 
-    await boot("/filebrowser/v2/login");
+    await boot("/filebrowser/login");
 
     expect(await screen.findByText(emptyListing)).toBeTruthy();
-    expect(where()).toBe("/filebrowser/v2/files/");
+    expect(where()).toBe("/filebrowser/files/");
     expect(useAuthStore.getState().jwt).toBe(renewed);
   });
 
@@ -194,22 +190,22 @@ describe("routing under the /filebrowser/v2 basename", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await boot("/filebrowser/v2/files/");
+    await boot("/filebrowser/files/");
 
     expect(await screen.findByLabelText("Username")).toBeTruthy();
-    expect(where()).toBe("/filebrowser/v2/login?redirect=%2Ffiles%2F");
+    expect(where()).toBe("/filebrowser/login?redirect=%2Ffiles%2F");
   });
 
   it("sends a non-admin user on an admin route to 403", async () => {
     localStorage.setItem("jwt", makeToken());
     mockFetch(() => new Response(makeToken(), { status: 200 }));
 
-    await boot("/filebrowser/v2/settings/global");
+    await boot("/filebrowser/settings/global");
 
     expect(
       await screen.findByText("You don't have permissions to access this.")
     ).toBeTruthy();
-    expect(where()).toBe("/filebrowser/v2/403");
+    expect(where()).toBe("/filebrowser/403");
   });
 
   it("lets an admin open an admin route", async () => {
@@ -217,24 +213,24 @@ describe("routing under the /filebrowser/v2 basename", () => {
     localStorage.setItem("jwt", admin);
     mockFetch(() => new Response(admin, { status: 200 }));
 
-    await boot("/filebrowser/v2/settings/users/2");
+    await boot("/filebrowser/settings/users/2");
 
     expect(await screen.findByText("Signed in as alice.")).toBeTruthy();
-    expect(where()).toBe("/filebrowser/v2/settings/users/2");
+    expect(where()).toBe("/filebrowser/settings/users/2");
     expect(document.title).toBe("User - File Browser");
   });
 
   it("sends a logged-out user on an admin route to the login page", async () => {
-    await boot("/filebrowser/v2/settings/global");
+    await boot("/filebrowser/settings/global");
 
     expect(await screen.findByLabelText("Username")).toBeTruthy();
-    expect(where()).toBe("/filebrowser/v2/login?redirect=%2Fsettings%2Fglobal");
+    expect(where()).toBe("/filebrowser/login?redirect=%2Fsettings%2Fglobal");
   });
 
   it.each([
-    ["/filebrowser/v2", "/filebrowser/v2/files/"],
-    ["/filebrowser/v2/", "/filebrowser/v2/files/"],
-    ["/filebrowser/v2/docs/a%23b", "/filebrowser/v2/files/docs/a%23b"],
+    ["/filebrowser", "/filebrowser/files/"],
+    ["/filebrowser/", "/filebrowser/files/"],
+    ["/filebrowser/docs/a%23b", "/filebrowser/files/docs/a%23b"],
   ])("redirects %s into /files", async (path, want) => {
     localStorage.setItem("jwt", makeToken());
     mockFetch(() => new Response(makeToken(), { status: 200 }));
@@ -248,12 +244,12 @@ describe("routing under the /filebrowser/v2 basename", () => {
   it("logs out from the header and clears the cookie and token", async () => {
     localStorage.setItem("jwt", makeToken());
     mockFetch(() => new Response(makeToken(), { status: 200 }));
-    await boot("/filebrowser/v2/files/");
+    await boot("/filebrowser/files/");
 
     fireEvent.click(await screen.findByRole("button", { name: "Logout" }));
 
     expect(await screen.findByLabelText("Username")).toBeTruthy();
-    expect(where()).toBe("/filebrowser/v2/login");
+    expect(where()).toBe("/filebrowser/login");
     expect(localStorage.getItem("jwt")).toBe("");
     expect(document.cookie).not.toContain("auth=");
     expect(useAuthStore.getState().user).toBeNull();
@@ -263,7 +259,7 @@ describe("routing under the /filebrowser/v2 basename", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       loginReturns(makeToken({}, 60));
-      await boot("/filebrowser/v2/login");
+      await boot("/filebrowser/login");
       await submitLogin("alice", "secret");
       expect(await screen.findByText(emptyListing)).toBeTruthy();
 
@@ -274,7 +270,7 @@ describe("routing under the /filebrowser/v2 basename", () => {
       expect(
         await screen.findByText("You have been logged out due to inactivity.")
       ).toBeTruthy();
-      expect(where()).toBe("/filebrowser/v2/login?logout-reason=inactivity");
+      expect(where()).toBe("/filebrowser/login?logout-reason=inactivity");
     } finally {
       vi.useRealTimers();
     }

@@ -9,12 +9,12 @@ import { useNotificationStore } from "@/stores/notifications";
 import { makeToken } from "@/test/jwt";
 import { dirListing, type ItemSpec } from "@/test/resources";
 
-// A server started with --baseURL /fb: this UI at /fb/v2, the API at /fb/api.
+// A server started with --baseURL /fb: this UI at /fb and the API at /fb/api.
 vi.hoisted(() => {
   Object.assign(window.FileBrowser, {
     BaseURL: "/fb",
-    UIBaseURL: "/fb/v2",
-    StaticURL: "/fb/v2/static",
+    UIBaseURL: "/fb",
+    StaticURL: "/fb/static",
   });
 });
 
@@ -80,7 +80,7 @@ function loggedIn(perm: Partial<Permissions> = {}) {
 
 async function boot(path: string) {
   window.history.replaceState(null, "", path);
-  const router = createAppRouter("/fb/v2");
+  const router = createAppRouter("/fb");
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -145,7 +145,7 @@ afterEach(() => {
 describe("the public share browser", () => {
   it("opens without a session and lists the folders first", async () => {
     serve(publicDir("/", shared));
-    await boot("/fb/v2/share/abc");
+    await boot("/fb/share/abc");
 
     const table = await screen.findByRole("table", { name: "Files" });
     expect(rows(table).map((text) => text?.split(/[\d—]/)[0])).toEqual([
@@ -153,7 +153,7 @@ describe("the public share browser", () => {
       "notes.txt",
       "photo.jpg",
     ]);
-    expect(where()).toBe("/fb/v2/share/abc");
+    expect(where()).toBe("/fb/share/abc");
     expect(requests.map((r) => r.url)).toEqual(["/fb/api/public/share/abc"]);
     expect(screen.getByText("Download Folder")).toBeTruthy();
     expect(
@@ -166,19 +166,19 @@ describe("the public share browser", () => {
       publicDir("/", shared),
       publicDir("/a#b/", [{ name: "inner.txt", size: 1 }])
     );
-    await boot("/fb/v2/share/abc/");
+    await boot("/fb/share/abc/");
 
     fireEvent.click(await screen.findByText("a#b"), { detail: 2 });
 
     expect(await screen.findByText("inner.txt")).toBeTruthy();
-    expect(where()).toBe("/fb/v2/share/abc/a%23b/");
+    expect(where()).toBe("/fb/share/abc/a%23b/");
     expect(requests.at(-1)?.url).toBe("/fb/api/public/share/abc/a%23b/");
 
     const crumbs = screen.getByRole("navigation", { name: "Path" });
     fireEvent.click(within(crumbs).getAllByRole("link")[0]);
 
     expect(await screen.findByText("notes.txt")).toBeTruthy();
-    expect(where()).toBe("/fb/v2/share/abc/");
+    expect(where()).toBe("/fb/share/abc/");
   });
 
   it("asks for the password, says when it is wrong, and downloads with the token", async () => {
@@ -189,7 +189,7 @@ describe("the public share browser", () => {
         ? Response.json({ ...dirListing("/", shared), token: "tok" })
         : new Response("", { status: 401 });
     });
-    await boot("/fb/v2/share/abc");
+    await boot("/fb/share/abc");
 
     let dialog = await screen.findByRole("dialog", { name: "Password" });
     expect(within(dialog).queryByText("Wrong credentials")).toBeNull();
@@ -213,7 +213,7 @@ describe("the public share browser", () => {
       "s%C3%A9same",
     ]);
     // The session was never involved.
-    expect(where()).toBe("/fb/v2/share/abc");
+    expect(where()).toBe("/fb/share/abc");
     expect(
       screen.getByRole("link", { name: "Download" }).getAttribute("href")
     ).toBe(`${window.location.origin}/fb/api/public/dl/abc/?token=tok`);
@@ -233,7 +233,7 @@ describe("the public share browser", () => {
 
   it("downloads several items as an archive of the format picked", async () => {
     serve(publicDir("/", shared));
-    await boot("/fb/v2/share/abc");
+    await boot("/fb/share/abc");
 
     fireEvent.click(await screen.findByText("a#b"), { detail: 1 });
     fireEvent.click(screen.getByText("notes.txt"), {
@@ -256,7 +256,7 @@ describe("the public share browser", () => {
 
   it("previews the one image selected", async () => {
     serve(publicDir("/", shared));
-    await boot("/fb/v2/share/abc");
+    await boot("/fb/share/abc");
 
     fireEvent.click(await screen.findByText("photo.jpg"), { detail: 1 });
 
@@ -282,7 +282,7 @@ describe("the public share browser", () => {
         })
       )
     );
-    await boot("/fb/v2/share/abc");
+    await boot("/fb/share/abc");
 
     expect(await screen.findByText("Download File")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
@@ -300,12 +300,12 @@ describe("the public share browser", () => {
     serve(
       get("/fb/api/public/share/abc", () => new Response("", { status: 404 }))
     );
-    await boot("/fb/v2/share/abc");
+    await boot("/fb/share/abc");
 
     expect(
       await screen.findByText("This location can't be reached.")
     ).toBeTruthy();
-    expect(where()).toBe("/fb/v2/share/abc");
+    expect(where()).toBe("/fb/share/abc");
   });
 });
 
@@ -333,7 +333,7 @@ describe("sharing from the files listing", () => {
           : new Response("")
       )
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
     fireEvent.click(button("Share"));
@@ -409,7 +409,7 @@ describe("sharing from the files listing", () => {
         Response.json({ hash: "new", path: "/notes.txt", expire: 0 })
       )
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.contextMenu(await screen.findByText("notes.txt"));
     fireEvent.click(within(await screen.findByRole("menu")).getByText("Share"));
@@ -442,7 +442,7 @@ describe("sharing from the files listing", () => {
   it("offers no share without the share or the download permission", async () => {
     loggedIn({ download: false });
     serve(files);
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
 
@@ -468,7 +468,7 @@ describe("the share management page", () => {
       ),
       mutations()
     );
-    await boot("/fb/v2/settings/shares");
+    await boot("/fb/settings/shares");
 
     const table = await screen.findByRole("table");
     expect(rows(table)).toEqual(["/docs/Permanentalice", "/b.txtPermanentbob"]);
@@ -502,7 +502,7 @@ describe("the share management page", () => {
         Response.json([{ hash: "h1", path: "/docs/", expire: 0, userID: 1 }])
       )
     );
-    await boot("/fb/v2/settings/shares");
+    await boot("/fb/settings/shares");
 
     const table = await screen.findByRole("table");
     expect(rows(table)).toEqual(["/docs/Permanent"]);

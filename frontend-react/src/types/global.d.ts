@@ -9,7 +9,7 @@ declare global {
     Color: string;
     /** Where the server lives. API, raw, TUS and websocket URLs start here. */
     BaseURL: string;
-    /** Router base of this UI: BaseURL plus the UI prefix (/v2). */
+    /** Router base of this UI. The server sends the BaseURL. */
     UIBaseURL: string;
     StaticURL: string;
     Version: string;

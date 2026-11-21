@@ -30,16 +30,16 @@ func gzipBytes(t *testing.T, s string) []byte {
 	return buf.Bytes()
 }
 
-func uiTestFS(t *testing.T, name string) fs.FS {
+func uiTestFS(t *testing.T) fs.FS {
 	t.Helper()
 	return fstest.MapFS{
-		"public/index.html": {Data: []byte(name + " index static=[{[ .StaticURL ]}] ui=[{[ .UIBaseURL ]}]")},
-		"assets/x.js.gz":    {Data: gzipBytes(t, name+" script")},
-		"img/logo.svg":      {Data: []byte(name + " logo")},
+		"public/index.html": {Data: []byte("index static=[{[ .StaticURL ]}] ui=[{[ .UIBaseURL ]}]")},
+		"assets/x.js.gz":    {Data: gzipBytes(t, "script")},
+		"img/logo.svg":      {Data: []byte("logo")},
 	}
 }
 
-func newUITestHandler(t *testing.T, baseURL string, vueFs, reactFs fs.FS) http.Handler {
+func newUITestHandler(t *testing.T, baseURL string, assetsFs fs.FS) http.Handler {
 	t.Helper()
 
 	db, err := storm.Open(filepath.Join(t.TempDir(), "db"))
@@ -63,7 +63,7 @@ func newUITestHandler(t *testing.T, baseURL string, vueFs, reactFs fs.FS) http.H
 	}
 
 	server := &settings.Server{Root: t.TempDir(), BaseURL: baseURL}
-	h, err := NewHandler(nil, nil, nil, st, server, vueFs, reactFs)
+	h, err := NewHandler(nil, nil, nil, st, server, assetsFs)
 	if err != nil {
 		t.Fatalf("failed to build handler: %v", err)
 	}
@@ -74,90 +74,84 @@ func TestUIRouting(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
-		baseURL    string
-		noReact    bool
-		path       string
-		wantStatus int
-		wantBody   string
-		wantCSP    bool
+		baseURL      string
+		unbuilt      bool
+		path         string
+		wantStatus   int
+		wantBody     string
+		wantLocation string
+		wantCSP      bool
 	}{
-		"Vue index at a files path": {
+		"Index at a files path": {
 			path:       "/files/a",
 			wantStatus: http.StatusOK,
-			wantBody:   "vue index static=/static ui=",
+			wantBody:   "index static=/static ui=",
 		},
-		"Vue index at the root": {
+		"Index at the root": {
 			path:       "/",
 			wantStatus: http.StatusOK,
-			wantBody:   "vue index static=/static ui=",
+			wantBody:   "index static=/static ui=",
 		},
-		"React index at a files path": {
-			path:       "/v2/files/a",
-			wantStatus: http.StatusOK,
-			wantBody:   "react index static=/v2/static ui=/v2",
-		},
-		"React index at the prefix root": {
-			path:       "/v2/",
-			wantStatus: http.StatusOK,
-			wantBody:   "react index static=/v2/static ui=/v2",
-		},
-		"React index at the bare prefix": {
-			path:       "/v2",
-			wantStatus: http.StatusOK,
-			wantBody:   "react index static=/v2/static ui=/v2",
-		},
-		"Path that only starts with the prefix text goes to Vue": {
-			path:       "/v2x/files",
-			wantStatus: http.StatusOK,
-			wantBody:   "vue index static=/static ui=",
-		},
-		"Vue script from the Vue FS": {
+		"Script from the assets FS": {
 			path:       "/static/assets/x.js",
 			wantStatus: http.StatusOK,
-			wantBody:   "vue script",
+			wantBody:   "script",
 			wantCSP:    true,
 		},
-		"React script from the React FS": {
-			path:       "/v2/static/assets/x.js",
+		"Non-script file from the assets FS": {
+			path:       "/static/img/logo.svg",
 			wantStatus: http.StatusOK,
-			wantBody:   "react script",
+			wantBody:   "logo",
 			wantCSP:    true,
 		},
-		"React non-script file from the React FS": {
-			path:       "/v2/static/img/logo.svg",
-			wantStatus: http.StatusOK,
-			wantBody:   "react logo",
-			wantCSP:    true,
-		},
-		"React index under a base URL": {
-			baseURL:    "/filebrowser",
-			path:       "/filebrowser/v2/files/a",
-			wantStatus: http.StatusOK,
-			wantBody:   "react index static=/filebrowser/v2/static ui=/filebrowser/v2",
-		},
-		"Vue index under a base URL": {
+		"Index under a base URL": {
 			baseURL:    "/filebrowser",
 			path:       "/filebrowser/files/a",
 			wantStatus: http.StatusOK,
-			wantBody:   "vue index static=/filebrowser/static ui=/filebrowser",
+			wantBody:   "index static=/filebrowser/static ui=/filebrowser",
 		},
-		"React script under a base URL": {
+		"Script under a base URL": {
 			baseURL:    "/filebrowser",
-			path:       "/filebrowser/v2/static/assets/x.js",
+			path:       "/filebrowser/static/assets/x.js",
 			wantStatus: http.StatusOK,
-			wantBody:   "react script",
+			wantBody:   "script",
 			wantCSP:    true,
 		},
-		"Unbuilt React UI returns 404": {
-			noReact:    true,
-			path:       "/v2/files/a",
-			wantStatus: http.StatusNotFound,
+		"Legacy prefix redirects a files path": {
+			path:         "/v2/files/a%23b/?x=1",
+			wantStatus:   http.StatusFound,
+			wantLocation: "/files/a%23b/?x=1",
 		},
-		"Unbuilt React UI leaves Vue working": {
-			noReact:    true,
-			path:       "/files/a",
+		"Legacy prefix root redirects to the root": {
+			path:         "/v2/",
+			wantStatus:   http.StatusFound,
+			wantLocation: "/",
+		},
+		"Bare legacy prefix redirects to the root": {
+			path:         "/v2",
+			wantStatus:   http.StatusFound,
+			wantLocation: "/",
+		},
+		"Legacy prefix redirect keeps the base URL": {
+			baseURL:      "/filebrowser",
+			path:         "/filebrowser/v2/share/abc",
+			wantStatus:   http.StatusFound,
+			wantLocation: "/filebrowser/share/abc",
+		},
+		"Legacy prefix redirect keeps an encoded backslash": {
+			path:         "/v2/%5C/evil.example",
+			wantStatus:   http.StatusFound,
+			wantLocation: "/%5C/evil.example",
+		},
+		"Path that only starts with the legacy prefix text is not redirected": {
+			path:       "/v2x/files",
 			wantStatus: http.StatusOK,
-			wantBody:   "vue index static=/static ui=",
+			wantBody:   "index static=/static ui=",
+		},
+		"Unbuilt UI returns 404": {
+			unbuilt:    true,
+			path:       "/files/a",
+			wantStatus: http.StatusNotFound,
 		},
 	}
 
@@ -165,11 +159,11 @@ func TestUIRouting(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			reactFs := uiTestFS(t, "react")
-			if tc.noReact {
-				reactFs = fstest.MapFS{".gitkeep": {}}
+			assetsFs := uiTestFS(t)
+			if tc.unbuilt {
+				assetsFs = fstest.MapFS{".gitkeep": {}}
 			}
-			h := newUITestHandler(t, tc.baseURL, uiTestFS(t, "vue"), reactFs)
+			h := newUITestHandler(t, tc.baseURL, assetsFs)
 
 			req := httptest.NewRequest(http.MethodGet, tc.path, http.NoBody)
 			rec := httptest.NewRecorder()
@@ -181,6 +175,9 @@ func TestUIRouting(t *testing.T) {
 			if tc.wantBody != "" && rec.Body.String() != tc.wantBody {
 				t.Errorf("body: want %q, got %q", tc.wantBody, rec.Body.String())
 			}
+			if got := rec.Header().Get("Location"); got != tc.wantLocation {
+				t.Errorf("location: want %q, got %q", tc.wantLocation, got)
+			}
 			csp := rec.Header().Get("Content-Security-Policy")
 			if tc.wantCSP && csp == "" {
 				t.Errorf("want a Content-Security-Policy header, got none")
@@ -189,5 +186,38 @@ func TestUIRouting(t *testing.T) {
 				t.Errorf("want no Content-Security-Policy header, got %q", csp)
 			}
 		})
+	}
+}
+
+// The router cleans "//" out of paths before the not-found handler runs, so
+// these call the redirect directly to check that it never hands the browser a
+// protocol-relative URL on its own.
+func TestRedirectFromLegacyUIPrefixStaysOnSite(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		baseURL string
+		path    string
+		want    string
+	}{
+		{"", "/v2//evil.example/x", "/evil.example/x"},
+		// EscapedPath encodes a backslash, which browsers do not read as "/".
+		{"", `/v2/\evil.example/x`, "/%5Cevil.example/x"},
+		{"", `/v2/\/evil.example`, "/%5C/evil.example"},
+		{"/fb", "/v2//evil.example", "/fb/evil.example"},
+	}
+
+	for _, tc := range testCases {
+		req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+		req.URL.Path = tc.path
+		rec := httptest.NewRecorder()
+		redirectFromLegacyUIPrefix(rec, req, tc.baseURL)
+
+		if rec.Code != http.StatusFound {
+			t.Errorf("%q: status: want %d, got %d", tc.path, http.StatusFound, rec.Code)
+		}
+		if got := rec.Header().Get("Location"); got != tc.want {
+			t.Errorf("%q: location: want %q, got %q", tc.path, tc.want, got)
+		}
 	}
 }

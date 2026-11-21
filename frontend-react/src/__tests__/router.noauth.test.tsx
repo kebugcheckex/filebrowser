@@ -34,12 +34,12 @@ it("logs in with empty credentials at boot and offers no logout", async () => {
     answer(String(input), init ?? {})
   );
   vi.stubGlobal("fetch", fetchMock);
-  window.history.replaceState(null, "", "/v2/files/");
+  window.history.replaceState(null, "", "/files/");
 
-  render(<RouterProvider router={createAppRouter("/v2")} />);
+  render(<RouterProvider router={createAppRouter("/")} />);
 
   expect(await screen.findByText("It feels lonely here...")).toBeTruthy();
-  expect(window.location.pathname).toBe("/v2/files/");
+  expect(window.location.pathname).toBe("/files/");
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock).toHaveBeenNthCalledWith(
     1,

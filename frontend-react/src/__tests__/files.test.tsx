@@ -22,12 +22,12 @@ import { dirListing, type ItemSpec } from "@/test/resources";
 import { FakeXHR } from "@/test/xhr";
 import { breadcrumbItems } from "@/utils/breadcrumbs";
 
-// A server started with --baseURL /fb: this UI at /fb/v2, the API at /fb/api.
+// A server started with --baseURL /fb: this UI at /fb and the API at /fb/api.
 vi.hoisted(() => {
   Object.assign(window.FileBrowser, {
     BaseURL: "/fb",
-    UIBaseURL: "/fb/v2",
-    StaticURL: "/fb/v2/static",
+    UIBaseURL: "/fb",
+    StaticURL: "/fb/static",
   });
 });
 
@@ -90,7 +90,7 @@ function loggedIn(perm: Partial<Permissions> = {}) {
 
 async function boot(path: string) {
   window.history.replaceState(null, "", path);
-  const router = createAppRouter("/fb/v2");
+  const router = createAppRouter("/fb");
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -155,7 +155,7 @@ describe("breadcrumbItems", () => {
 describe("the file listing", () => {
   it("logs in, lists the directory and downloads a selected file", async () => {
     serve(login(makeToken()), dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.change(await screen.findByLabelText("Username"), {
       target: { value: "alice" },
@@ -166,7 +166,7 @@ describe("the file listing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Login" }));
 
     const table = await screen.findByRole("table", { name: "Files" });
-    expect(where()).toBe("/fb/v2/files/");
+    expect(where()).toBe("/fb/files/");
     expect(document.title).toBe("My files - Files - File Browser");
     // Folders first, then files, in the order the server sent them.
     expect(
@@ -192,13 +192,13 @@ describe("the file listing", () => {
     await vi.waitFor(() => expect(clicked).toHaveLength(1));
     expect(clicked[0].getAttribute("href")).toBe("/fb/api/raw/report.pdf");
     expect(clicked[0].download).toBe("report.pdf");
-    expect(where()).toBe("/fb/v2/files/");
+    expect(where()).toBe("/fb/files/");
   });
 
   it("offers no download without the download permission", async () => {
     loggedIn({ download: false });
     serve(dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
 
@@ -209,7 +209,7 @@ describe("the file listing", () => {
   it("downloads a selected folder as an archive in the format picked", async () => {
     loggedIn();
     serve(dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("docs"), { detail: 1 });
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
@@ -229,7 +229,7 @@ describe("the file listing", () => {
   it("downloads several items, or the whole folder, as one archive", async () => {
     loggedIn();
     serve(dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("a#b"), { detail: 1 });
     fireEvent.click(screen.getByText("report.pdf"), {
@@ -257,7 +257,7 @@ describe("the file listing", () => {
         ? new Response(null, { status: 202 })
         : undefined
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
@@ -275,7 +275,7 @@ describe("the file listing", () => {
         ? new Response("", { status: 416 })
         : undefined
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
@@ -291,13 +291,13 @@ describe("the file listing", () => {
       dir("/a#b/", [{ name: "inner", isDir: true }]),
       dir("/a#b/inner/", [{ name: "deep.txt" }])
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("a#b"), { detail: 2 });
     fireEvent.click(await screen.findByText("inner"), { detail: 2 });
 
     expect(await screen.findByText("deep.txt")).toBeTruthy();
-    expect(where()).toBe("/fb/v2/files/a%23b/inner/");
+    expect(where()).toBe("/fb/files/a%23b/inner/");
     expect(requested("/fb/api/resources/a%23b/inner/")).toHaveLength(1);
     expect(document.title).toBe("inner - Files - File Browser");
 
@@ -308,7 +308,7 @@ describe("the file listing", () => {
     fireEvent.click(within(trail).getByText("a#b"));
 
     expect(await screen.findByText("inner")).toBeTruthy();
-    expect(where()).toBe("/fb/v2/files/a%23b/");
+    expect(where()).toBe("/fb/files/a%23b/");
     expect(row("inner").getAttribute("aria-selected")).toBe("true");
 
     fireEvent.click(within(trail).getByRole("link", { name: "Home" }));
@@ -323,18 +323,18 @@ describe("the file listing", () => {
     const token = makeToken({ singleClick: true });
     localStorage.setItem("jwt", token);
     serve(renew(token), dir("/", root), dir("/docs/"));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("docs"), { detail: 1 });
 
     expect(await screen.findByText("It feels lonely here...")).toBeTruthy();
-    expect(where()).toBe("/fb/v2/files/docs/");
+    expect(where()).toBe("/fb/files/docs/");
   });
 
   it("opens the focused row with Enter", async () => {
     loggedIn();
     serve(dir("/", root), dir("/docs/"));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.keyDown(await screen.findByText("docs"), { key: "Enter" });
 
@@ -356,7 +356,7 @@ describe("the file listing", () => {
       },
       dir("/docs/", [{ name: "fast.txt" }])
     );
-    const router = await boot("/fb/v2/files/slow/");
+    const router = await boot("/fb/files/slow/");
     await vi.waitFor(() => expect(slowSignal).toBeDefined());
 
     await act(() => router.navigate("/files/docs/"));
@@ -373,7 +373,7 @@ describe("the file listing", () => {
   ])("shows the error page for a %i", async (status, message) => {
     loggedIn();
     serve(resource("/gone/", () => new Response("", { status })));
-    await boot("/fb/v2/files/gone/");
+    await boot("/fb/files/gone/");
 
     expect(await screen.findByText(message)).toBeTruthy();
     // The trail stays, so the user can go back up.
@@ -400,14 +400,11 @@ describe("the file listing", () => {
           ? new Response("x", { status: 206 })
           : undefined
     );
-    await boot("/fb/v2/files/report.pdf");
+    await boot("/fb/files/report.pdf");
 
     expect(
       await screen.findByRole("heading", { name: "report.pdf" })
     ).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: "current UI" }).getAttribute("href")
-    ).toBe("/fb/files/report.pdf");
     // No viewer takes a PDF yet, so the card offers the download, as does
     // the toolbar.
     const card = screen.getByRole("region", { name: "report.pdf" });
@@ -475,7 +472,7 @@ describe("file actions", () => {
       mutations(),
       liveDir("/", () => items)
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
     fireEvent.click(button("Delete"));
@@ -494,13 +491,13 @@ describe("file actions", () => {
       { method: "DELETE", url: "/fb/api/resources/report.pdf" },
     ]);
     expect(row("notes.txt").getAttribute("aria-selected")).toBe("true");
-    expect(where()).toBe("/fb/v2/files/");
+    expect(where()).toBe("/fb/files/");
   });
 
   it("selects a range with Shift and asks before deleting it with the Delete key", async () => {
     loggedIn();
     serve(mutations(), dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("docs"), { detail: 1 });
     fireEvent.click(screen.getByText("report.pdf"), {
@@ -527,7 +524,7 @@ describe("file actions", () => {
   it("toggles with Ctrl and Ctrl+A without checkboxes", async () => {
     loggedIn();
     serve(dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("docs"), { detail: 1 });
     fireEvent.click(screen.getByText("notes.txt"), {
@@ -551,7 +548,7 @@ describe("file actions", () => {
   it("shows checkboxes when the settings ask for them", async () => {
     loggedIn();
     serve(dir("/", root), dir("/docs/"));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     await screen.findByText("docs");
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -590,7 +587,7 @@ describe("file actions", () => {
     // With checkboxes to select with, a plain click opens.
     fireEvent.click(screen.getByText("docs"), { detail: 1 });
     expect(await screen.findByText("It feels lonely here...")).toBeTruthy();
-    expect(where()).toBe("/fb/v2/files/docs/");
+    expect(where()).toBe("/fb/files/docs/");
   });
 
   it("renames with F2 and refuses a name that is taken", async () => {
@@ -600,7 +597,7 @@ describe("file actions", () => {
       mutations(),
       liveDir("/", () => items)
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
     fireEvent.keyDown(window, { key: "F2" });
@@ -642,7 +639,7 @@ describe("file actions", () => {
       dir("/", root),
       dir("/docs/", [{ name: "inner", isDir: true }])
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
     fireEvent.click(screen.getByText("notes.txt"), {
@@ -676,14 +673,14 @@ describe("file actions", () => {
         "/fb/api/resources/notes.txt?action=copy&destination=%2Fdocs%2Fnotes.txt&override=false&rename=false"
       ),
     ]);
-    expect(where()).toBe("/fb/v2/files/");
+    expect(where()).toBe("/fb/files/");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("does not move into the folder the items are in, or a folder into itself", async () => {
     loggedIn();
     serve(dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("docs"), { detail: 1 });
     fireEvent.click(button("Move file"));
@@ -712,7 +709,7 @@ describe("file actions", () => {
       dir("/", root),
       dir("/docs/", [{ name: "report.pdf", size: 1 }])
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
     fireEvent.click(button("Move file"));
@@ -724,7 +721,7 @@ describe("file actions", () => {
       await screen.findByText("Replace all files in destination folder")
     );
 
-    await vi.waitFor(() => expect(where()).toBe("/fb/v2/files/docs/"));
+    await vi.waitFor(() => expect(where()).toBe("/fb/files/docs/"));
     expect(changes).toEqual([
       patch(
         "/fb/api/resources/report.pdf?action=rename&destination=%2Fdocs%2Freport.pdf&override=true&rename=false"
@@ -742,7 +739,7 @@ describe("file actions", () => {
       dir("/", root),
       dir("/docs/", [{ name: "notes.txt", size: 1 }])
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
     fireEvent.click(button("Copy file"));
@@ -764,7 +761,7 @@ describe("file actions", () => {
   it("copies with Ctrl+C and Ctrl+V into the same folder as a new copy", async () => {
     loggedIn();
     serve(mutations(), dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
     fireEvent.keyDown(window, { key: "c", ctrlKey: true });
@@ -793,7 +790,7 @@ describe("file actions", () => {
         changes.length > 0 ? [{ name: "report.pdf", size: 2048 }] : []
       )
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
     fireEvent.keyDown(window, { key: "x", ctrlKey: true });
@@ -817,7 +814,7 @@ describe("file actions", () => {
   it("moves rows dragged onto a folder, or copies them with Ctrl", async () => {
     loggedIn();
     serve(mutations(), dir("/", root), dir("/docs/"));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
     fireEvent.click(screen.getByText("notes.txt"), {
@@ -854,7 +851,7 @@ describe("file actions", () => {
     FakeXHR.install(200);
     let items = root;
     serve(liveDir("/", () => items));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
 
     fireEvent.click(button("New folder"));
@@ -875,7 +872,7 @@ describe("file actions", () => {
   it("offers the actions of a row in its context menu", async () => {
     loggedIn();
     serve(dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.contextMenu(await screen.findByText("notes.txt"));
 
@@ -903,7 +900,7 @@ describe("file actions", () => {
   it("hides the actions the user has no permission for", async () => {
     loggedIn({ create: false, rename: false, delete: false });
     serve(dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     fireEvent.click(await screen.findByText("notes.txt"), { detail: 1 });
 
@@ -927,7 +924,7 @@ describe("file actions", () => {
   it("saves the sorting the user picks and reloads", async () => {
     loggedIn();
     serve(mutations(), dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
 
     fireEvent.click(screen.getByTitle("Sort by size"));
@@ -970,7 +967,7 @@ describe("file actions", () => {
       fileAt("/docs/final report.pdf"),
       dir("/docs/", [{ name: "report.pdf" }, { name: "other.pdf" }])
     );
-    await boot("/fb/v2/files/docs/report.pdf");
+    await boot("/fb/files/docs/report.pdf");
 
     fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
     const dialog = await screen.findByRole("dialog", { name: "Rename" });
@@ -994,7 +991,7 @@ describe("file actions", () => {
     expect(
       await screen.findByRole("heading", { name: "final report.pdf" })
     ).toBeTruthy();
-    expect(where()).toBe("/fb/v2/files/docs/final%20report.pdf");
+    expect(where()).toBe("/fb/files/docs/final%20report.pdf");
     expect(changes).toEqual([
       patch(
         "/fb/api/resources/docs/report.pdf?action=rename&destination=%2Fdocs%2Ffinal%2520report.pdf&override=false&rename=false"
@@ -1005,7 +1002,7 @@ describe("file actions", () => {
   it("deletes a file from its page and opens its folder", async () => {
     loggedIn();
     serve(mutations(), fileAt("/docs/report.pdf"), dir("/docs/"));
-    await boot("/fb/v2/files/docs/report.pdf");
+    await boot("/fb/files/docs/report.pdf");
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     fireEvent.click(
@@ -1015,7 +1012,7 @@ describe("file actions", () => {
     );
 
     expect(await screen.findByText("It feels lonely here...")).toBeTruthy();
-    expect(where()).toBe("/fb/v2/files/docs/");
+    expect(where()).toBe("/fb/files/docs/");
     expect(changes).toEqual([
       { method: "DELETE", url: "/fb/api/resources/docs/report.pdf" },
     ]);
@@ -1024,7 +1021,7 @@ describe("file actions", () => {
   it("offers no rename or delete on a file page without the permissions", async () => {
     loggedIn({ rename: false, delete: false });
     serve(fileAt("/docs/report.pdf"));
-    await boot("/fb/v2/files/docs/report.pdf");
+    await boot("/fb/files/docs/report.pdf");
 
     expect(
       await screen.findByRole("heading", { name: "report.pdf" })
@@ -1045,7 +1042,7 @@ describe("file actions", () => {
         { name: "notes.txt", type: "text" },
       ])
     );
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     const grid = await screen.findByRole("listbox", { name: "Files" });
     const thumbs = grid.querySelectorAll("img");
@@ -1070,7 +1067,7 @@ describe("file actions", () => {
     const token = makeToken({ viewMode: "mosaic", perm: { download: false } });
     localStorage.setItem("jwt", token);
     serve(renew(token), dir("/", [{ name: "photo.jpg", type: "image" }]));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     const grid = await screen.findByRole("listbox", { name: "Files" });
     expect(within(grid).getByText("photo.jpg")).toBeTruthy();
@@ -1080,7 +1077,7 @@ describe("file actions", () => {
   it("switches the view and saves it", async () => {
     loggedIn();
     serve(mutations(), dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
 
     fireEvent.click(button("Switch view"));
@@ -1137,7 +1134,7 @@ describe("uploading", () => {
   it("offers no upload without the create permission", async () => {
     loggedIn({ create: false });
     serve(dir("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
 
     expect(await screen.findByText("docs")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
@@ -1146,7 +1143,7 @@ describe("uploading", () => {
   it("uploads picked files, shows the progress and reloads the listing", async () => {
     loggedIn();
     serve(dir("/", root), recursive("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
     const finished = useUploadStore.getState().finished;
 
@@ -1181,7 +1178,7 @@ describe("uploading", () => {
   it("asks about files that exist and replaces them when told to", async () => {
     loggedIn();
     serve(dir("/", root), recursive("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
 
     pick(new File(["new"], "notes.txt"), new File(["x"], "fresh.txt"));
@@ -1213,7 +1210,7 @@ describe("uploading", () => {
   it("skips the files that exist when told to", async () => {
     loggedIn();
     serve(dir("/", root), recursive("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
 
     pick(new File(["new"], "notes.txt"));
@@ -1234,7 +1231,7 @@ describe("uploading", () => {
   it("uploads files dropped on a folder into that folder", async () => {
     loggedIn();
     serve(dir("/", root), dir("/docs/"), recursive("/docs/"));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     const target = await screen.findByText("docs");
     const file = new File(["x"], "dropped.txt");
 
@@ -1261,7 +1258,7 @@ describe("uploading", () => {
   it("uploads files dropped beside the rows into the current folder", async () => {
     loggedIn();
     serve(dir("/", root), recursive("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
     const file = new File(["x"], "dropped.txt");
 
@@ -1280,7 +1277,7 @@ describe("uploading", () => {
   it("aborts the uploads after asking", async () => {
     loggedIn();
     serve(dir("/", root), recursive("/", root));
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
 
     pick(new File(["x"], "big.bin"));
@@ -1339,7 +1336,7 @@ describe("search", () => {
       dir("/docs/sub/", [{ name: "found.txt" }]),
       searchRoute
     );
-    await boot("/fb/v2/files/docs/");
+    await boot("/fb/files/docs/");
     await screen.findByText("a.txt");
 
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
@@ -1360,7 +1357,7 @@ describe("search", () => {
       name: "./sub/report #1.pdf",
     });
     expect(file.getAttribute("href")).toBe(
-      "/fb/v2/files/docs/sub/report%20%231.pdf"
+      "/fb/files/docs/sub/report%20%231.pdf"
     );
     expect(within(dialog).getByRole("status").textContent).toBe("2");
 
@@ -1371,14 +1368,14 @@ describe("search", () => {
 
     fireEvent.click(within(dialog).getByRole("link", { name: "./sub" }));
     expect(await screen.findByText("found.txt")).toBeTruthy();
-    expect(where()).toBe("/fb/v2/files/docs/sub/");
+    expect(where()).toBe("/fb/files/docs/sub/");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("stops with Escape, keeps the results and drops them on an edit", async () => {
     loggedIn();
     serve(dir("/", root), searchRoute);
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
 
     fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
@@ -1412,7 +1409,7 @@ describe("search", () => {
   it("says when nothing was found, and shows a failed search", async () => {
     loggedIn();
     serve(dir("/", root), searchRoute);
-    await boot("/fb/v2/files/");
+    await boot("/fb/files/");
     await screen.findByText("docs");
 
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
