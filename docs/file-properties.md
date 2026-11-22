@@ -146,8 +146,7 @@ Three new endpoints, all `GET`, all wrapped in `withUser`, and all registered un
   "created": "2026-03-12T14:03:10Z",    // omitted where the fs or OS has no birth time
   "accessed": "2026-11-20T09:12:00Z",
   "changed": "2026-03-12T14:05:00Z",    // Unix ctime (metadata change); omitted elsewhere
-  "mode": 420,
-  "modeString": "-rw-r--r--",
+  "mode": 420,                          // the client renders it like ls -l
   "links": 1,
   "symlink": {                          // only for symlinks
     "target": "/Media/real.mp4",        // scope-relative; omitted if outside the scope
@@ -156,12 +155,15 @@ Three new endpoints, all `GET`, all wrapped in `withUser`, and all registered un
   },
   "owner": { "uid": 1000, "user": "media", "gid": 1000, "group": "media" }, // admins only
   "numDirs": 0, "numFiles": 0,          // folders only: direct children that pass Check
-  "resolution": { "width": 1920, "height": 1080 } // images, as today
+  "resolution": { "width": 1920, "height": 1080 } // images, with download permission only
 }
 ```
 
+- A symlink is described by its target, as the listing does: size, times, and mode are the target's, `isSymlink` is set, and `symlink` says where it points. A link whose target is outside the scope, including a dangling one, is refused (`403`) by the scoped fs, as the listing leaves it out. `outsideScope` is therefore only seen with `--followExternalSymlinks`. A target hidden by a rule is left out without a flag, so the link does not reveal that it exists.
+- The resolution is decoded from the content, so it needs `Perm.Download`, like the checksums.
+
 - No `content`, and no listing of children. For a folder, the children are counted (`Readdirnames` plus `Check`) and not described.
-- Fields come from `os.FileInfo.Sys()` where the platform provides them: `*syscall.Stat_t` on Unix (atime, ctime, nlink, blocks, uid, gid) and `*syscall.Win32FileAttributeData` on Windows (creation and access times). The birth time needs an extra call on Linux (`unix.Statx` with `STATX_BTIME` and `AT_SYMLINK_NOFOLLOW`) and comes from `Stat_t.Birthtimespec` on macOS and the BSDs. Platform code lives in `files/times_{linux,darwin,bsd,windows,other}.go` behind one function, `extendedStat(fs afero.Fs, p string, fi os.FileInfo) ExtStat`. In tests the `MemMapFs` has no `Sys()`, so those fields are left out.
+- Fields come from `os.FileInfo.Sys()` where the platform provides them: `*syscall.Stat_t` on Unix (atime, ctime, nlink, blocks, uid, gid) and `*syscall.Win32FileAttributeData` on Windows (creation and access times). The birth time needs an extra call on Linux (`unix.Statx` with `STATX_BTIME` and `AT_SYMLINK_NOFOLLOW`) and comes from `Stat_t.Birthtimespec` on macOS and the BSDs. Platform code lives in `files/stat_{linux,darwin,freebsd,netbsd,openbsd,windows,other}.go` behind one function, `extendedStat(fi os.FileInfo, realPath string, follow bool)`. On Linux, the `statx` result is used only when its device and inode match `fi`, so a file swapped in between is not described. In tests the `MemMapFs` has no `Sys()`, so those fields are left out.
 - `golang.org/x/sys` changes from an indirect to a direct dependency, for `Statx`.
 
 ### `GET /api/details/<path>`
@@ -342,7 +344,7 @@ Each milestone ships on its own, in this order. The easy and common cases come f
 - Several items: count, location, and the total of the file sizes (the folders are shown as "not counted" until milestone 3).
 - Separately, the checksum permission fix from [Security](#security).
 
-### 2. Stat-level properties (`/api/properties`)
+### 2. Stat-level properties (`/api/properties`) — done
 
 - The endpoint, `extendedStat` for every platform, the MIME type, created, accessed, and changed times, size on disk, mode, link count, the scoped symlink target, and the owner for admins.
 - The General tab fetches it and fills in the extra rows.

@@ -6,6 +6,8 @@ export interface Property {
   value: ReactNode;
   /** A copy button shown after the value. */
   copy?: ReactNode;
+  /** Starts a group of related rows, set apart from the rows before. */
+  startsGroup?: boolean;
 }
 
 /**
@@ -29,15 +31,22 @@ export default function PropertyList({
         m: 0,
       }}
     >
-      {properties.map((property) => (
+      {properties.map((property, index) => (
         <Box key={property.label} sx={{ display: "contents" }}>
-          <Box component="dt" sx={{ color: "text.secondary" }}>
+          <Box
+            component="dt"
+            sx={{
+              color: "text.secondary",
+              mt: property.startsGroup && index > 0 ? 1.5 : 0,
+            }}
+          >
             {property.label}
           </Box>
           <Box
             component="dd"
             sx={{
               m: 0,
+              mt: property.startsGroup && index > 0 ? 1.5 : 0,
               display: "flex",
               alignItems: "center",
               gap: 0.5,

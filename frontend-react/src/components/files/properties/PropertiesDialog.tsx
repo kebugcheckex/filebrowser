@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
@@ -70,8 +70,21 @@ export default function PropertiesDialog({
   const [tab, setTab] = useState<TabId>("general");
   const [sums, setSums] = useState<Partial<Record<ChecksumAlg, string>>>({});
   const [pending, setPending] = useState<ChecksumAlg[]>([]);
+  // What the server adds for one item: undefined while it loads, null if it
+  // could not say.
+  const [stat, setStat] = useState<ResourceProperties | null>();
 
   const single = items.length === 1 ? items[0] : undefined;
+  const singleUrl = single?.url;
+
+  useEffect(() => {
+    if (singleUrl === undefined) return;
+    const controller = new AbortController();
+    api.properties(singleUrl, controller.signal).then(setStat, () => {
+      if (!controller.signal.aborted) setStat(null);
+    });
+    return () => controller.abort();
+  }, [singleUrl]);
   const tabs: TabId[] =
     single !== undefined && !single.isDir && canDownload
       ? ["general", "checksums"]
@@ -100,6 +113,14 @@ export default function PropertiesDialog({
       );
   };
 
+  const timeValue = (time: string) => (
+    <time dateTime={time} title={fullTime(time)}>
+      {humanTime(time, dateFormat)} ({humanTime(time, !dateFormat)})
+    </time>
+  );
+  const idName = (id: number, name?: string) =>
+    name === undefined ? String(id) : t("properties.idName", { name, id });
+
   const location = (path: string, url: string, name: string): Property => ({
     label: t("properties.location"),
     value: (
@@ -117,6 +138,32 @@ export default function PropertiesDialog({
     ),
     copy: <CopyButton text={path} label={t("properties.copyLocation")} />,
   });
+
+  const symlinkRow = (link: ResourceProperties["symlink"]): Property => {
+    const label = t("properties.symlink");
+    if (link?.target !== undefined) {
+      return {
+        label,
+        value: `→ ${link.target}`,
+        copy: (
+          <CopyButton text={link.target} label={t("properties.copyTarget")} />
+        ),
+      };
+    }
+    if (link?.outsideScope) {
+      return { label, value: t("properties.outsideScope") };
+    }
+    if (link?.broken) {
+      return { label, value: t("properties.missingTarget") };
+    }
+    return { label, value: t("properties.yes") };
+  };
+
+  /** Marks the first of `rows` as the start of a group. */
+  const grouped = (rows: Property[]): Property[] =>
+    rows.map((row, index) =>
+      index === 0 ? { ...row, startsGroup: true } : row
+    );
 
   let header: { icon: React.ReactNode; name: string; subtitle: string };
   const properties: Property[] = [];
@@ -139,13 +186,17 @@ export default function PropertiesDialog({
           icon
         ),
       name: single.name || path,
-      subtitle:
+      subtitle: [
         !single.isDir && single.extension
           ? t("properties.typeWithExtension", {
               type: typeName,
               extension: single.extension,
             })
           : typeName,
+        stat?.mime,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     };
 
     if (parent !== null) {
@@ -156,47 +207,83 @@ export default function PropertiesDialog({
       value: path,
       copy: <CopyButton text={path} label={t("properties.copyPath")} />,
     });
-    if (!single.isDir && kind !== "brokenLink") {
-      properties.push({
-        label: t("properties.size"),
-        value: sizeText(single.size),
-      });
-    }
-    if (single.isDir && counts !== undefined) {
-      properties.push({
-        label: t("properties.contents"),
-        value: filesAndFolders(counts.files, counts.dirs),
-      });
-    }
-    if (single.resolution !== undefined) {
-      properties.push({
-        label: t("properties.resolution"),
-        value: `${single.resolution.width} × ${single.resolution.height}`,
-      });
-    }
-    properties.push({
-      label: t("properties.modified"),
-      value: (
-        <time dateTime={single.modified} title={fullTime(single.modified)}>
-          {humanTime(single.modified, dateFormat)} (
-          {humanTime(single.modified, !dateFormat)})
-        </time>
-      ),
-    });
-    properties.push({
-      label: t("properties.permissions"),
-      value: (
-        <Box component="code" sx={{ fontSize: "0.875em" }}>
-          {modeString(single.mode, single.isDir)}
-        </Box>
-      ),
-    });
     if (single.isSymlink) {
-      properties.push({
-        label: t("properties.symlink"),
-        value: t("properties.yes"),
+      properties.push(symlinkRow(stat?.symlink));
+    }
+
+    const sizes: Property[] = [];
+    if (!single.isDir && kind !== "brokenLink") {
+      sizes.push({ label: t("properties.size"), value: sizeText(single.size) });
+      if (stat?.sizeOnDisk !== undefined) {
+        sizes.push({
+          label: t("properties.sizeOnDisk"),
+          value: sizeText(stat.sizeOnDisk),
+        });
+      }
+    }
+    const children =
+      counts ??
+      (stat?.numDirs !== undefined && stat.numFiles !== undefined
+        ? { dirs: stat.numDirs, files: stat.numFiles }
+        : undefined);
+    if (single.isDir && children !== undefined) {
+      sizes.push({
+        label: t("properties.contents"),
+        value: filesAndFolders(children.files, children.dirs),
       });
     }
+    const resolution = single.resolution ?? stat?.resolution;
+    if (resolution !== undefined) {
+      sizes.push({
+        label: t("properties.resolution"),
+        value: `${resolution.width} × ${resolution.height}`,
+      });
+    }
+    properties.push(...grouped(sizes));
+
+    const times: [string, string | undefined][] = [
+      [t("properties.created"), stat?.created],
+      [t("properties.modified"), single.modified],
+      [t("properties.accessed"), stat?.accessed],
+      [t("properties.changed"), stat?.changed],
+    ];
+    properties.push(
+      ...grouped(
+        times.flatMap(([label, time]) =>
+          time === undefined ? [] : [{ label, value: timeValue(time) }]
+        )
+      )
+    );
+
+    const attributes: Property[] = [
+      {
+        label: t("properties.permissions"),
+        value: (
+          <Box component="code" sx={{ fontSize: "0.875em" }}>
+            {modeString(stat?.mode ?? single.mode, single.isDir)}
+          </Box>
+        ),
+      },
+    ];
+    if (!single.isDir && stat?.links !== undefined && stat.links > 1) {
+      attributes.push({
+        label: t("properties.links"),
+        value: number(stat.links),
+      });
+    }
+    if (stat?.owner !== undefined) {
+      attributes.push(
+        {
+          label: t("properties.owner"),
+          value: idName(stat.owner.uid, stat.owner.user),
+        },
+        {
+          label: t("properties.group"),
+          value: idName(stat.owner.gid, stat.owner.group),
+        }
+      );
+    }
+    properties.push(...grouped(attributes));
   } else {
     const dirs = items.filter((item) => item.isDir);
     const files = items.filter((item) => !item.isDir);
@@ -220,6 +307,7 @@ export default function PropertiesDialog({
     }
     const total = files.reduce((sum, item) => sum + item.size, 0);
     properties.push({
+      startsGroup: true,
       label: t("properties.size"),
       value: (
         <>
@@ -311,6 +399,11 @@ export default function PropertiesDialog({
         )}
         <Box {...panel("general")}>
           <PropertyList properties={properties} />
+          {stat === null && (
+            <Typography variant="body2" sx={{ mt: 2, color: "text.secondary" }}>
+              {t("properties.loadFailed")}
+            </Typography>
+          )}
         </Box>
         {tabs.includes("checksums") && (
           <Box {...panel("checksums")}>

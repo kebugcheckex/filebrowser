@@ -1533,6 +1533,161 @@ describe("properties", () => {
     expect(where()).toBe("/fb/files/docs/");
   });
 
+  /** Answers GET /api/properties<path> with `body`, filled in like a stat. */
+  const stat =
+    (path: string, body: Partial<ResourceProperties> = {}) =>
+    (url: string) =>
+      url === `/fb/api/properties${path}`
+        ? Response.json({
+            path,
+            name: path.split("/").filter(Boolean).pop() ?? "",
+            isDir: path.endsWith("/"),
+            isSymlink: false,
+            type: "",
+            size: 0,
+            modified: "2026-01-02T03:04:05Z",
+            mode: 420,
+            ...body,
+          })
+        : undefined;
+
+  it("adds the times, the space and the owner the server reports", async () => {
+    loggedIn();
+    serve(
+      dir("/", root),
+      stat("/notes.txt", {
+        mime: "text/plain",
+        size: 10,
+        sizeOnDisk: 4096,
+        created: "2025-05-06T07:08:09Z",
+        accessed: "2026-03-04T05:06:07Z",
+        changed: "2026-01-02T03:04:05Z",
+        mode: 0o640,
+        links: 2,
+        owner: { uid: 1000, user: "media", gid: 100, group: "users" },
+      })
+    );
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("notes.txt"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+
+    expect(
+      await within(dialog).findByText("Text (.txt) · text/plain")
+    ).toBeTruthy();
+    expect(property(dialog, "Size")).toBe("10 bytes");
+    expect(property(dialog, "Size on disk")).toContain("4,096 bytes");
+    expect(property(dialog, "Created")).toContain("2025");
+    expect(property(dialog, "Accessed")).not.toBeNull();
+    expect(property(dialog, "Metadata changed")).not.toBeNull();
+    expect(property(dialog, "Permissions")).toBe("-rw-r-----");
+    expect(property(dialog, "Hard links")).toBe("2");
+    expect(property(dialog, "Owner")).toBe("media (1000)");
+    expect(property(dialog, "Group")).toBe("users (100)");
+    expect(within(dialog).queryByText(/could not be loaded/)).toBeNull();
+  });
+
+  it("counts the children of a folder that is not open", async () => {
+    loggedIn();
+    serve(dir("/", root), stat("/docs/", { numDirs: 1, numFiles: 3 }));
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("docs"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+
+    await vi.waitFor(() =>
+      expect(property(dialog, "Contents")).toBe("3 files, 1 folder")
+    );
+    expect(property(dialog, "Size")).toBeNull();
+  });
+
+  it("shows where a link points and copies it", async () => {
+    loggedIn();
+    serve(
+      dir("/", [{ name: "latest.txt", size: 4, isSymlink: true }]),
+      stat("/latest.txt", { symlink: { target: "/docs/real.txt" } })
+    );
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("latest.txt"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+
+    await vi.waitFor(() =>
+      expect(property(dialog, "Symbolic link")).toBe("→ /docs/real.txt")
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Copy link target" })
+    );
+    await vi.waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("/docs/real.txt")
+    );
+  });
+
+  it("says when a link points outside the user's files", async () => {
+    loggedIn();
+    serve(
+      dir("/", [{ name: "away", size: 4, isSymlink: true }]),
+      stat("/away", { symlink: { outsideScope: true } })
+    );
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("away"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+
+    await vi.waitFor(() =>
+      expect(property(dialog, "Symbolic link")).toBe(
+        "Points outside your files"
+      )
+    );
+  });
+
+  it("keeps the listing's properties when the server cannot say more", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("notes.txt"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+
+    expect(
+      await within(dialog).findByText("Some properties could not be loaded.")
+    ).toBeTruthy();
+    expect(property(dialog, "Size")).toBe("10 bytes");
+    expect(property(dialog, "Created")).toBeNull();
+  });
+
+  it("asks for nothing more about a selection", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/files/");
+
+    await screen.findByText("notes.txt");
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "Enter", altKey: true });
+    await properties();
+
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes("/api/properties")
+      )
+    ).toBe(false);
+  });
+
   it("offers no checksums without the download permission", async () => {
     loggedIn({ download: false });
     serve(dir("/", root));

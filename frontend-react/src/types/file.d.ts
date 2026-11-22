@@ -13,6 +13,31 @@ interface ResourceBase {
   resolution?: { width: number; height: number };
 }
 
+/** GET /api/properties (files.Properties): what a stat adds to the listing. */
+interface ResourceProperties {
+  path: string;
+  name: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  type: ResourceType;
+  mime?: string;
+  size: number;
+  sizeOnDisk?: number;
+  modified: string;
+  created?: string;
+  accessed?: string;
+  changed?: string;
+  mode: number;
+  links?: number;
+  /** Where a link points, as a path in the user's files when it may say. */
+  symlink?: { target?: string; outsideScope?: boolean; broken?: boolean };
+  /** Only for admins. */
+  owner?: { uid: number; user?: string; gid: number; group?: string };
+  numDirs?: number;
+  numFiles?: number;
+  resolution?: { width: number; height: number };
+}
+
 interface Resource extends ResourceBase {
   items: ResourceItem[];
   numDirs: number;

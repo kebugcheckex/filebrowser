@@ -6,6 +6,7 @@ export interface ItemSpec {
   size?: number;
   type?: string;
   modified?: string;
+  isSymlink?: boolean;
 }
 
 /**
@@ -37,7 +38,7 @@ export function dirListing(path: string, items: ItemSpec[] = []) {
       modified: item.modified ?? "2026-01-02T03:04:05Z",
       mode: item.isDir ? 2147484141 : 420,
       isDir: item.isDir ?? false,
-      isSymlink: false,
+      isSymlink: item.isSymlink ?? false,
       type: item.type ?? (item.isDir ? "" : "blob"),
     })),
   };

@@ -51,6 +51,8 @@ type FileInfo struct {
 	Token      string            `json:"token,omitempty"`
 	currentDir []os.FileInfo     `json:"-"`
 	Resolution *ImageResolution  `json:"resolution,omitempty"`
+	// mimeType is what detectType found, by extension or by content.
+	mimeType string
 }
 
 // FileOptions are the options when getting a file info.
@@ -239,6 +241,8 @@ func (i *FileInfo) detectType(modify, saveContent, readHeader bool, calcImgRes b
 			mimetype = http.DetectContentType(buffer)
 		}
 	}
+
+	i.mimeType = mimetype
 
 	switch {
 	case strings.HasPrefix(mimetype, "video"):

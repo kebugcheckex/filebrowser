@@ -8,7 +8,13 @@ import { useAuthStore } from "@/stores/auth";
 import { baseURL } from "@/utils/constants";
 import { isEncodableResponse, makeRawResource } from "@/utils/encodings";
 import { canUseTus, upload as postTus, UPLOAD_ABORTED } from "./tus";
-import { createURL, fetchURL, removePrefix, StatusError } from "./utils";
+import {
+  createURL,
+  fetchJSON,
+  fetchURL,
+  removePrefix,
+  StatusError,
+} from "./utils";
 
 /**
  * The raw, view and resource handlers answer 202 with an empty body when the
@@ -184,6 +190,13 @@ export async function checksum(url: string, algo: ChecksumAlg) {
   const data = await resourceAction(`${url}?checksum=${algo}`, "GET");
   return ((await data.json()) as { checksums: Record<string, string> })
     .checksums[algo];
+}
+
+/** The stat-level properties of one item, for the properties dialog. */
+export function properties(url: string, signal?: AbortSignal) {
+  return fetchJSON<ResourceProperties>(`/api/properties${removePrefix(url)}`, {
+    signal,
+  });
 }
 
 async function resourceAction(url: string, method: ApiMethod) {
