@@ -67,6 +67,11 @@ var resourceGetHandler = withUser(func(w http.ResponseWriter, r *http.Request, d
 	}
 
 	if checksum := r.URL.Query().Get("checksum"); checksum != "" {
+		// A checksum is derived from the content, so it needs the same
+		// permission as reading the content.
+		if !d.user.Perm.Download {
+			return http.StatusForbidden, nil
+		}
 		err := file.Checksum(checksum)
 		if errors.Is(err, fberrors.ErrInvalidOption) {
 			return http.StatusBadRequest, nil

@@ -257,3 +257,40 @@ func TestResourcePostRunsUploadHooksForDirectories(t *testing.T) {
 		t.Fatalf("expected directory to be created before its after hook, got %v", err)
 	}
 }
+
+// A checksum is derived from the file's content, so a user who may not
+// download the file must not get one.
+func TestResourceChecksumNeedsDownloadPermission(t *testing.T) {
+	userScope := t.TempDir()
+	if err := os.WriteFile(filepath.Join(userScope, "a.bin"), []byte("content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte("test-signing-key")
+
+	for _, tc := range []struct {
+		name     string
+		download bool
+		want     int
+	}{
+		{"without download", false, http.StatusForbidden},
+		{"with download", true, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			perm := users.Permissions{Download: tc.download}
+			st := scopedUserStorage(t, userScope, perm, key)
+			req, _ := http.NewRequest(http.MethodGet, "/a.bin?checksum=sha256", http.NoBody)
+			req.Header.Set("X-Auth", signToken(t, perm, key))
+			rec := httptest.NewRecorder()
+			handle(resourceGetHandler, "", st, &settings.Server{}).ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Fatalf("expected %d, got %d body=%q", tc.want, rec.Code, rec.Body.String())
+			}
+			// sha256("content")
+			const sum = "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73"
+			if got := strings.Contains(rec.Body.String(), sum); got != tc.download {
+				t.Errorf("checksum in body = %v, want %v: %q", got, tc.download, rec.Body.String())
+			}
+		})
+	}
+}
