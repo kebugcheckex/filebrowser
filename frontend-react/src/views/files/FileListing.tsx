@@ -9,6 +9,7 @@ import {
 } from "react";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
+import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import Menu from "@mui/material/Menu";
 import Paper from "@mui/material/Paper";
@@ -27,6 +28,7 @@ import DriveFileMoveIcon from "@mui/icons-material/DriveFileMove";
 import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import GridViewIcon from "@mui/icons-material/GridView";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import SentimentDissatisfiedIcon from "@mui/icons-material/SentimentDissatisfied";
 import ShareIcon from "@mui/icons-material/Share";
@@ -41,6 +43,9 @@ import DeleteDialog from "@/components/files/DeleteDialog";
 import DownloadDialog from "@/components/files/DownloadDialog";
 import FileIcon from "@/components/files/FileIcon";
 import NewFolderDialog from "@/components/files/NewFolderDialog";
+import PropertiesDialog, {
+  type PropertiesTarget,
+} from "@/components/files/properties/PropertiesDialog";
 import RenameDialog from "@/components/files/RenameDialog";
 import SearchDialog from "@/components/files/SearchDialog";
 import ShareDialog from "@/components/files/ShareDialog";
@@ -94,7 +99,8 @@ type Prompt =
   | "download"
   | "newFolder"
   | "search"
-  | "share";
+  | "share"
+  | "properties";
 
 function indexOf(target: EventTarget | null): number | null {
   const element =
@@ -130,7 +136,14 @@ export default function FileListing({
     preselect === -1 ? [] : [preselect]
   );
   const [prompt, setPrompt] = useState<Prompt | null>(null);
-  const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
+  // Where the context menu opened, and whether on an item or on the
+  // empty space around them, which is about the folder itself.
+  const [menu, setMenu] = useState<{
+    top: number;
+    left: number;
+    onItem: boolean;
+  } | null>(null);
+  const [inspected, setInspected] = useState<PropertiesTarget | null>(null);
   // Long listings render in pages, like showLimit in FileListing.vue. A
   // preselected row is always inside the first one. Without
   // IntersectionObserver, everything renders at once.
@@ -398,10 +411,29 @@ export default function FileListing({
         },
       ]
     : [];
+  const folderProperties = (): PropertiesTarget => ({
+    items: [req],
+    counts: { dirs: req.numDirs, files: req.numFiles },
+  });
+  // The selection, or the folder when nothing is selected.
+  const selectionProperties = (): PropertiesTarget =>
+    selectedItems.length > 0 ? { items: selectedItems } : folderProperties();
+  const showProperties = (target: PropertiesTarget) => {
+    setInspected(target);
+    setPrompt("properties");
+  };
+  const propertiesAction = (target: () => PropertiesTarget): Action => ({
+    id: "properties",
+    label: t("properties.title"),
+    icon: <InfoOutlinedIcon />,
+    run: () => showProperties(target()),
+  });
+
   const ViewIcon = viewIcons[nextViewMode(viewMode)];
   const toolbarActions: Action[] = [
     ...actions,
     ...newFolder,
+    propertiesAction(selectionProperties),
     {
       id: "switchView",
       label: t("buttons.switchView"),
@@ -442,7 +474,11 @@ export default function FileListing({
     const key = event.key.toLowerCase();
 
     if (!event.ctrlKey && !event.metaKey) {
-      if (key === "escape") {
+      if (key === "enter" && event.altKey) {
+        // Alt+Enter, the Windows shortcut for Properties.
+        event.preventDefault();
+        showProperties(selectionProperties());
+      } else if (key === "escape") {
         setSelected([]);
       } else if (key === "delete" && perm?.delete && selected.length > 0) {
         setPrompt("delete");
@@ -527,7 +563,8 @@ export default function FileListing({
   };
 
   const onItemKeyDown = (event: KeyboardEvent, item: ResourceItem) => {
-    if (event.key === "Enter") {
+    // Alt+Enter is left to the shortcuts, which show the properties.
+    if (event.key === "Enter" && !event.altKey) {
       event.preventDefault();
       open(item);
     } else if (event.key === " ") {
@@ -624,11 +661,15 @@ export default function FileListing({
   const onContextMenu = (event: MouseEvent) => {
     // A row that is not selected yet becomes the selection, and the menu
     // shows its actions once it renders.
+    // The menu always has Properties, so it always opens.
     const index = indexOf(event.target);
     if (index !== null && !selected.includes(index)) setSelected([index]);
-    if (index === null && menuActions.length === 0) return;
     event.preventDefault();
-    setMenu({ top: event.clientY, left: event.clientX });
+    setMenu({
+      top: event.clientY,
+      left: event.clientX,
+      onItem: index !== null,
+    });
   };
 
   const sortLabel = (by: SortColumn, label: string, title: string) => (
@@ -714,6 +755,9 @@ export default function FileListing({
           onCancel={() => setPrompt(null)}
         />
       )}
+      {prompt === "properties" && inspected !== null && (
+        <PropertiesDialog {...inspected} onClose={() => setPrompt(null)} />
+      )}
       <Menu
         open={menu !== null}
         onClose={() => setMenu(null)}
@@ -721,6 +765,15 @@ export default function FileListing({
         anchorPosition={menu ?? undefined}
       >
         <ActionMenuItems actions={menuActions} onClose={() => setMenu(null)} />
+        {menuActions.length > 0 && <Divider />}
+        <ActionMenuItems
+          actions={[
+            propertiesAction(
+              menu?.onItem ? selectionProperties : folderProperties
+            ),
+          ]}
+          onClose={() => setMenu(null)}
+        />
       </Menu>
       {upload.dialog}
       {transfer.dialog}

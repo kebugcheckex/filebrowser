@@ -890,6 +890,7 @@ describe("file actions", () => {
       "Delete",
       "Download",
       "New folder",
+      "Properties",
     ]);
 
     fireEvent.click(within(menu).getByText("Rename"));
@@ -1427,5 +1428,123 @@ describe("search", () => {
     searchFor("broken");
     expect(await screen.findByText("500 Internal Server Error")).toBeTruthy();
     expect(screen.queryByText("No results.")).toBeNull();
+  });
+});
+
+describe("properties", () => {
+  let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+
+  beforeEach(() => {
+    writeText = vi.fn(async () => {});
+    vi.stubGlobal("isSecureContext", true);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+  });
+
+  /** The value shown for `label` in the dialog's list of properties. */
+  const property = (dialog: HTMLElement, label: string) =>
+    within(dialog).queryByText(label, { selector: "dt" })?.nextElementSibling
+      ?.textContent ?? null;
+
+  const properties = () => screen.findByRole("dialog", { name: "Properties" });
+
+  it("shows a file's properties from its context menu and copies its path", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("notes.txt"));
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getByText("Properties"));
+
+    const dialog = await properties();
+    expect(within(dialog).getByText("notes.txt")).toBeTruthy();
+    expect(within(dialog).getByText("Text (.txt)")).toBeTruthy();
+    expect(property(dialog, "Location")).toBe("/");
+    expect(property(dialog, "Full path")).toBe("/notes.txt");
+    expect(property(dialog, "Size")).toBe("10 bytes");
+    expect(property(dialog, "Permissions")).toBe("-rw-r--r--");
+    expect(property(dialog, "Contents")).toBeNull();
+    expect(within(dialog).getByRole("tab", { name: "Checksums" })).toBeTruthy();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Copy full path" })
+    );
+    await vi.waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("/notes.txt")
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "OK" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("shows the folder's properties from the empty space around the items", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByRole("table"));
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getByText("Properties"));
+
+    const dialog = await properties();
+    expect(within(dialog).getByText("Folder")).toBeTruthy();
+    expect(property(dialog, "Location")).toBeNull();
+    expect(property(dialog, "Full path")).toBe("/");
+    expect(property(dialog, "Contents")).toBe("2 files, 2 folders");
+    expect(property(dialog, "Size")).toBeNull();
+    expect(property(dialog, "Permissions")).toBe("drwxr-xr-x");
+    // A folder has no checksums, so there are no tabs.
+    expect(within(dialog).queryByRole("tab")).toBeNull();
+  });
+
+  it("sums the selection on Alt+Enter, without the folders", async () => {
+    loggedIn();
+    serve(dir("/", root));
+    await boot("/fb/files/");
+
+    await screen.findByText("notes.txt");
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "Enter", altKey: true });
+
+    const dialog = await properties();
+    expect(within(dialog).getByText("4 items")).toBeTruthy();
+    expect(within(dialog).getByText("2 files, 2 folders")).toBeTruthy();
+    expect(property(dialog, "Location")).toBe("/");
+    expect(property(dialog, "Size")).toContain("2,058 bytes");
+    expect(property(dialog, "Size")).toContain("Folders are not counted");
+  });
+
+  it("opens the folder an item is in from its location", async () => {
+    loggedIn();
+    serve(dir("/docs/", [{ name: "a.txt", size: 3 }]), dir("/", root));
+    await boot("/fb/files/docs/");
+
+    fireEvent.click(await screen.findByText("a.txt"), { detail: 1 });
+    fireEvent.click(button("Properties"));
+    const dialog = await properties();
+    expect(property(dialog, "Full path")).toBe("/docs/a.txt");
+    fireEvent.click(within(dialog).getByRole("button", { name: "/docs" }));
+
+    // The location is the folder already open, so the listing stays.
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe("/fb/files/docs/");
+  });
+
+  it("offers no checksums without the download permission", async () => {
+    loggedIn({ download: false });
+    serve(dir("/", root));
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("notes.txt"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+
+    const dialog = await properties();
+    expect(property(dialog, "Size")).toBe("10 bytes");
+    expect(within(dialog).queryByRole("tab")).toBeNull();
   });
 });

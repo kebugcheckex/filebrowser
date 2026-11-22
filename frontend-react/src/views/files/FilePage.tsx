@@ -15,7 +15,7 @@ import { useLocation, useNavigate } from "react-router";
 import { files as api } from "@/api";
 import { StatusError } from "@/api/utils";
 import DeleteDialog from "@/components/files/DeleteDialog";
-import InfoDialog from "@/components/files/InfoDialog";
+import PropertiesDialog from "@/components/files/properties/PropertiesDialog";
 import RenameDialog from "@/components/files/RenameDialog";
 import ShareDialog from "@/components/files/ShareDialog";
 import { useAuthStore } from "@/stores/auth";
@@ -363,12 +363,7 @@ export default function FilePage({
         />
       )}
       {prompt === "info" && (
-        <InfoDialog
-          item={req}
-          dateFormat={dateFormat}
-          checksum={(algo) => api.checksum(req.url, algo)}
-          onClose={() => setPrompt(null)}
-        />
+        <PropertiesDialog items={[req]} onClose={() => setPrompt(null)} />
       )}
     </>
   );

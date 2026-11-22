@@ -372,15 +372,19 @@ describe("the file viewer page", () => {
 
     await screen.findByRole("img", { name: "a.png" });
     fireEvent.click(button("Info"));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("640 x 480")).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "Properties" });
+    expect(within(dialog).getByText("640 × 480")).toBeTruthy();
 
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Checksums" }));
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Show SHA256" })
+      within(dialog).getByRole("button", { name: "Calculate SHA-256" })
     );
     expect(await within(dialog).findByText("0123abcd")).toBeTruthy();
     expect(
-      within(dialog).getByRole("button", { name: "Show MD5" })
+      within(dialog).getByRole("button", { name: "Copy SHA-256" })
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: "Calculate MD5" })
     ).toBeTruthy();
   });
 });
