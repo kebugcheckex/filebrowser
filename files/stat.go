@@ -28,3 +28,11 @@ func timeIfSet(sec, nsec int64) time.Time {
 	}
 	return time.Unix(sec, nsec)
 }
+
+// diskUse is what a size walk needs to know about one entry on disk.
+type diskUse struct {
+	blocks int64 // in 512-byte units
+	links  uint64
+	dev    uint64
+	ino    uint64
+}

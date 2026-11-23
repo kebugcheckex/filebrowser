@@ -113,7 +113,8 @@ Dates follow the user's `dateFormat` preference like the listing does: the absol
 - The count starts when the dialog opens. The numbers count up as progress messages arrive (about four times a second), under an indeterminate `LinearProgress`. The total is unknown until the walk ends, so a percentage would be false.
 - **Stop** cancels the walk and keeps the partial numbers, marked "at least". Closing the dialog cancels as well.
 - When the walk finishes, the bar is removed. If some subfolders could not be read, a note says how many ("3 folders could not be read").
-- "Contents" first shows the direct children (`numDirs`/`numFiles`, which are cheap), labeled as such. When the recursive count finishes, it replaces them.
+- "Contents" first shows the direct children (`numDirs`/`numFiles`, which are cheap), labeled "directly inside". The recursive count replaces them as soon as it reports.
+- **Count again** follows a stopped, timed out, cut off, or failed count.
 - The root of the user's scope shows the volume as well: "Free space: 120 GB of 2 TB", from `/api/usage`.
 
 ### Several items
@@ -212,7 +213,9 @@ A stream of newline-delimited JSON, using the framing of `/api/search`:
 {"files":9120,"dirs":611,"size":21474836480,"sizeOnDisk":21990232064,"errors":3,"done":true}
 ```
 
-- A progress line is written at most every 250 ms, and also when nothing changed, so it doubles as the heartbeat. The last line has `"done": true`. A stream that ends without that line was interrupted, and the client shows the partial numbers as "at least".
+- A progress line is written every 250 ms, also when nothing changed, so it doubles as the heartbeat. The last line has `"done": true`, also when the server's time limit stopped the walk, in which case it has `"timedOut": true` as well. A stream that ends without a done line was interrupted. The client shows the partial numbers as "at least" in both cases.
+- `sizeOnDisk` is left out where the platform does not say (Windows), and `"approx": true` marks a walk that saw more hard links than it could remember.
+- A path that is not a folder answers `400`, and a path the rules hide answers `404`. Both are checked before the stream starts.
 - `errors` counts folders the OS refused to read (`EACCES` and the like). It is a count and never a list of paths.
 - Requires only what listing requires. Sizes are visible in listings already.
 
@@ -228,11 +231,13 @@ A stream of newline-delimited JSON, using the framing of `/api/search`:
 
 ### Recursive size (`files/dirsize.go`, `http/dirsize.go`)
 
-- Walk with `Lstat` through the user's `Fs`, and never follow symlinks. A link counts as its own size. This avoids cycles, double counting, and escapes from the scope. It is also what `du` does by default.
+- Walk with `Lstat` through the user's `Fs`, and never follow symlinks below the folder. A link counts as its own size. This avoids cycles, double counting, and escapes from the scope. It is also what `du` does by default. The folder asked for may itself be a link to a folder, as in the listing.
+- Count what the listing shows: a link the scoped fs refuses to follow (one that leaves the scope) is left out, as the listing omits it.
 - Apply `d.Check` to every path. A denied folder is skipped entirely (`SkipDir`), and denied entries are neither counted nor reported. This matches `resourceGetRecursiveHandler` and `search`. Dotfiles follow the hide-dotfiles setting through `Check`.
 - Iterate with `Readdir(n)` in batches of 1,024 instead of `afero.Walk`, which reads and sorts each folder in full. Memory then stays bounded for flat folders with millions of entries.
 - Hard links are counted once in `sizeOnDisk`, using a set keyed by (device, inode) that only holds entries with `nlink > 1`, as `du` does. `size` counts every link, as Explorer does. The set is capped at 1 million entries. Past the cap, the walk stops deduplicating and sets `"approx": true`.
-- **Bounds.** Cancel on `r.Context()` (the dialog closed or Stop was pressed). Stop after `--dirSizeTimeout` (default `10m`) and send the partial result with `"timedOut": true`. Allow at most 2 concurrent walks per user and 4 per server, through a semaphore. A request over the limit gets `429`, and the client retries once after a second.
+- **Bounds.** Cancel on `r.Context()` (the dialog closed or Stop was pressed). Stop after `--dirSizeTimeout` (default `10m`, also `FB_DIR_SIZE_TIMEOUT` or `config set`) and send the partial result with `"timedOut": true`. Allow at most 2 concurrent walks per user and 4 per server. A request over the limit gets `429` with `Retry-After: 1`, and the client retries once after a second.
+- Pending folders are kept on a stack of paths rather than open, so a deep tree does not hold a file descriptor per level.
 - Walk sequentially in milestone 3. A bounded parallel walk (for example 4 workers over a channel of folders) helps on network filesystems and SSDs and is an optional change in milestone 6, measured first.
 
 ### Type details (`files/details/`)
@@ -349,7 +354,7 @@ Each milestone ships on its own, in this order. The easy and common cases come f
 - The endpoint, `extendedStat` for every platform, the MIME type, created, accessed, and changed times, size on disk, mode, link count, the scoped symlink target, and the owner for admins.
 - The General tab fetches it and fills in the extra rows.
 
-### 3. Folder size with progress (`/api/dirsize`)
+### 3. Folder size with progress (`/api/dirsize`) — done
 
 - The streaming walk with its limits and cancellation, hard-link deduplication, and the error count.
 - `useDirSize`, the progress bar, Stop, and the "at least" state. The recursive file and folder counts replace the direct ones.

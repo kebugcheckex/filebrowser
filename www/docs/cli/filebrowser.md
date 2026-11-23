@@ -56,6 +56,7 @@ filebrowser [flags]
   -t, --cert string                    tls certificate
   -c, --config string                  config file path
   -d, --database string                database path (default "./filebrowser.db")
+      --dirSizeTimeout string          how long the size of a folder may take to compute (default "10m")
       --disableExec                    disables Command Runner feature (default true)
       --disableImageResolutionCalc     disables image resolution calculation by reading image files
       --disablePreviewResize           disable resize of image previews

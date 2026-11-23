@@ -6,6 +6,7 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
+import LinearProgress from "@mui/material/LinearProgress";
 import Link from "@mui/material/Link";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
@@ -31,6 +32,7 @@ import {
   modeString,
   parentPath,
 } from "@/components/files/properties/describe";
+import useDirSize from "@/components/files/properties/useDirSize";
 import { useAuthStore } from "@/stores/auth";
 import { showError } from "@/stores/notifications";
 import { filesize } from "@/utils";
@@ -74,8 +76,13 @@ export default function PropertiesDialog({
   // could not say.
   const [stat, setStat] = useState<ResourceProperties | null>();
 
+  // The volume, for the root of the user's files.
+  const [disk, setDisk] = useState<DiskUsage | null>();
+
   const single = items.length === 1 ? items[0] : undefined;
   const singleUrl = single?.url;
+  const isRoot =
+    single !== undefined && single.isDir && parentPath(single.path) === null;
 
   useEffect(() => {
     if (singleUrl === undefined) return;
@@ -85,6 +92,20 @@ export default function PropertiesDialog({
     });
     return () => controller.abort();
   }, [singleUrl]);
+
+  useEffect(() => {
+    if (!isRoot || singleUrl === undefined) return;
+    const controller = new AbortController();
+    api.usage(singleUrl, controller.signal).then(setDisk, () => {
+      if (!controller.signal.aborted) setDisk(null);
+    });
+    return () => controller.abort();
+  }, [isRoot, singleUrl]);
+
+  // The folders described are added up on the server as the dialog opens.
+  const walk = useDirSize(
+    items.filter((item) => item.isDir).map((item) => item.url)
+  );
   const tabs: TabId[] =
     single !== undefined && !single.isDir && canDownload
       ? ["general", "checksums"]
@@ -159,6 +180,54 @@ export default function PropertiesDialog({
     return { label, value: t("properties.yes") };
   };
 
+  const atLeast = (value: string) =>
+    walk.partial || walk.failed ? t("properties.atLeast", { value }) : value;
+
+  /** Stop while the folders are counted, and count again after. */
+  const walkControl = walk.running ? (
+    <Button size="small" onClick={walk.stop} sx={{ flexShrink: 0 }}>
+      {t("properties.stop")}
+    </Button>
+  ) : walk.partial || walk.failed ? (
+    <Button size="small" onClick={walk.restart} sx={{ flexShrink: 0 }}>
+      {t("properties.countAgain")}
+    </Button>
+  ) : undefined;
+
+  /** A size, with the bar of a count that is still running below it. */
+  const countedSize = (text: string) => (
+    <>
+      {text}
+      {walk.running && (
+        <LinearProgress
+          aria-label={t("properties.counting")}
+          sx={{ mt: 0.75, minWidth: 120 }}
+        />
+      )}
+    </>
+  );
+
+  /** What the count has to say beyond its numbers. */
+  const walkNotes: string[] = [];
+  if (walk.totals?.errors) {
+    walkNotes.push(
+      t("properties.unreadFolders", {
+        count: walk.totals.errors,
+        n: number(walk.totals.errors),
+      })
+    );
+  }
+  if (walk.timedOut) walkNotes.push(t("properties.timedOut"));
+  if (walk.failed) {
+    walkNotes.push(
+      t(
+        single !== undefined
+          ? "properties.sizeFailed"
+          : "properties.someSizesFailed"
+      )
+    );
+  }
+
   /** Marks the first of `rows` as the start of a group. */
   const grouped = (rows: Property[]): Property[] =>
     rows.map((row, index) =>
@@ -212,7 +281,33 @@ export default function PropertiesDialog({
     }
 
     const sizes: Property[] = [];
-    if (!single.isDir && kind !== "brokenLink") {
+    const totals = walk.totals;
+    if (single.isDir) {
+      if (totals !== undefined || walk.running) {
+        sizes.push({
+          label: t("properties.size"),
+          value: countedSize(
+            totals === undefined ? "…" : atLeast(sizeText(totals.size))
+          ),
+          copy: walkControl,
+        });
+      } else if (walkControl !== undefined) {
+        sizes.push({
+          label: t("properties.size"),
+          value: "—",
+          copy: walkControl,
+        });
+      }
+      if (totals?.sizeOnDisk !== undefined) {
+        const onDisk = sizeText(totals.sizeOnDisk);
+        sizes.push({
+          label: t("properties.sizeOnDisk"),
+          value: totals.approx
+            ? t("properties.approximate", { value: onDisk })
+            : atLeast(onDisk),
+        });
+      }
+    } else if (kind !== "brokenLink") {
       sizes.push({ label: t("properties.size"), value: sizeText(single.size) });
       if (stat?.sizeOnDisk !== undefined) {
         sizes.push({
@@ -226,10 +321,27 @@ export default function PropertiesDialog({
       (stat?.numDirs !== undefined && stat.numFiles !== undefined
         ? { dirs: stat.numDirs, files: stat.numFiles }
         : undefined);
-    if (single.isDir && children !== undefined) {
+    if (single.isDir && totals !== undefined) {
       sizes.push({
         label: t("properties.contents"),
-        value: filesAndFolders(children.files, children.dirs),
+        value: atLeast(filesAndFolders(totals.files, totals.dirs)),
+      });
+    } else if (single.isDir && children !== undefined) {
+      // Until the count reports, what is directly inside.
+      sizes.push({
+        label: t("properties.contents"),
+        value: t("properties.directlyInside", {
+          contents: filesAndFolders(children.files, children.dirs),
+        }),
+      });
+    }
+    if (isRoot && disk && disk.total > 0) {
+      sizes.push({
+        label: t("properties.freeSpace"),
+        value: t("properties.freeOfTotal", {
+          free: filesize(disk.total - disk.used),
+          total: filesize(disk.total),
+        }),
       });
     }
     const resolution = single.resolution ?? stat?.resolution;
@@ -305,24 +417,18 @@ export default function PropertiesDialog({
         value: t("properties.severalFolders"),
       });
     }
-    const total = files.reduce((sum, item) => sum + item.size, 0);
+    // The files are summed from the listing at once; the folders are
+    // added as their counts come in.
+    const total =
+      files.reduce((sum, item) => sum + item.size, 0) +
+      (walk.totals?.size ?? 0);
     properties.push({
       startsGroup: true,
       label: t("properties.size"),
-      value: (
-        <>
-          {sizeText(total)}
-          {dirs.length > 0 && (
-            <Typography
-              component="span"
-              variant="body2"
-              sx={{ display: "block", color: "text.secondary" }}
-            >
-              {t("properties.foldersNotCounted")}
-            </Typography>
-          )}
-        </>
+      value: countedSize(
+        dirs.length > 0 ? atLeast(sizeText(total)) : sizeText(total)
       ),
+      copy: walkControl,
     });
   }
 
@@ -399,11 +505,18 @@ export default function PropertiesDialog({
         )}
         <Box {...panel("general")}>
           <PropertyList properties={properties} />
-          {stat === null && (
-            <Typography variant="body2" sx={{ mt: 2, color: "text.secondary" }}>
-              {t("properties.loadFailed")}
+          {[
+            ...walkNotes,
+            ...(stat === null ? [t("properties.loadFailed")] : []),
+          ].map((note) => (
+            <Typography
+              key={note}
+              variant="body2"
+              sx={{ mt: 2, color: "text.secondary" }}
+            >
+              {note}
             </Typography>
-          )}
+          ))}
         </Box>
         {tabs.includes("checksums") && (
           <Box {...panel("checksums")}>

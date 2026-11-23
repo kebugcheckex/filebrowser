@@ -35,6 +35,7 @@ filebrowser config init [flags]
       --createUserDir                    generate user's home directory automatically
       --dateFormat                       use date format (true for absolute time, false for relative)
       --dirMode string                   mode bits that new directories are created with (default "0o750")
+      --dirSizeTimeout string            how long the size of a folder may take to compute (default "10m")
       --disableExec                      disables Command Runner feature (default true)
       --disableImageResolutionCalc       disables image resolution calculation by reading image files
       --disablePreviewResize             disable resize of image previews

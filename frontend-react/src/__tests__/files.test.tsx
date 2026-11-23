@@ -1450,6 +1450,44 @@ describe("properties", () => {
 
   const properties = () => screen.findByRole("dialog", { name: "Properties" });
 
+  /** Answers GET /api/dirsize<path> with a finished walk of `totals`. */
+  const sizes =
+    (path: string, totals: Partial<DirSize> = {}) =>
+    (url: string) =>
+      url === `/fb/api/dirsize${path}`
+        ? new Response(
+            JSON.stringify({ files: 0, dirs: 0, size: 0, ...totals }) +
+              "\n" +
+              JSON.stringify({
+                files: 0,
+                dirs: 0,
+                size: 0,
+                ...totals,
+                done: true,
+              }) +
+              "\n"
+          )
+        : undefined;
+
+  /** The walks requested, each answered by a stream the test writes. */
+  let walks: {
+    url: string;
+    signal: AbortSignal;
+    stream: ReturnType<typeof controlledStream>;
+  }[];
+  const walkRoute: Handler = (url, init) => {
+    if (!url.startsWith("/fb/api/dirsize/")) return undefined;
+    const stream = controlledStream(init.signal);
+    walks.push({ url, signal: init.signal!, stream });
+    return new Response(stream.body, { status: 200 });
+  };
+  const progress = (totals: Partial<DirSize>) =>
+    JSON.stringify({ files: 0, dirs: 0, size: 0, ...totals }) + "\n";
+
+  beforeEach(() => {
+    walks = [];
+  });
+
   it("shows a file's properties from its context menu and copies its path", async () => {
     loggedIn();
     serve(dir("/", root));
@@ -1482,7 +1520,14 @@ describe("properties", () => {
 
   it("shows the folder's properties from the empty space around the items", async () => {
     loggedIn();
-    serve(dir("/", root));
+    serve(
+      dir("/", root),
+      sizes("/", { files: 40, dirs: 6, size: 5000, sizeOnDisk: 8192 }),
+      (url) =>
+        url === "/fb/api/usage/"
+          ? Response.json({ total: 2 * 1024 ** 4, used: 1024 ** 4 })
+          : undefined
+    );
     await boot("/fb/files/");
 
     fireEvent.contextMenu(await screen.findByRole("table"));
@@ -1493,16 +1538,29 @@ describe("properties", () => {
     expect(within(dialog).getByText("Folder")).toBeTruthy();
     expect(property(dialog, "Location")).toBeNull();
     expect(property(dialog, "Full path")).toBe("/");
-    expect(property(dialog, "Contents")).toBe("2 files, 2 folders");
-    expect(property(dialog, "Size")).toBeNull();
+    // The whole tree, as the server counted it.
+    await vi.waitFor(() =>
+      expect(property(dialog, "Contents")).toBe("40 files, 6 folders")
+    );
+    expect(property(dialog, "Size")).toContain("5,000 bytes");
+    expect(property(dialog, "Size on disk")).toContain("8,192 bytes");
+    // The root of the user's files shows the volume too.
+    await vi.waitFor(() =>
+      expect(property(dialog, "Free space")).toMatch(/ free of /)
+    );
+    expect(within(dialog).queryByRole("button", { name: "Stop" })).toBeNull();
     expect(property(dialog, "Permissions")).toBe("drwxr-xr-x");
     // A folder has no checksums, so there are no tabs.
     expect(within(dialog).queryByRole("tab")).toBeNull();
   });
 
-  it("sums the selection on Alt+Enter, without the folders", async () => {
+  it("sums the selection on Alt+Enter, with its folders", async () => {
     loggedIn();
-    serve(dir("/", root));
+    serve(
+      dir("/", root),
+      sizes("/docs/", { files: 2, size: 100 }),
+      sizes("/a%23b/", { files: 1, size: 200 })
+    );
     await boot("/fb/files/");
 
     await screen.findByText("notes.txt");
@@ -1513,8 +1571,10 @@ describe("properties", () => {
     expect(within(dialog).getByText("4 items")).toBeTruthy();
     expect(within(dialog).getByText("2 files, 2 folders")).toBeTruthy();
     expect(property(dialog, "Location")).toBe("/");
-    expect(property(dialog, "Size")).toContain("2,058 bytes");
-    expect(property(dialog, "Size")).toContain("Folders are not counted");
+    // The two files from the listing and the two folders' totals.
+    await vi.waitFor(() =>
+      expect(property(dialog, "Size")).toBe("2.3 KiB (2,358 bytes)")
+    );
   });
 
   it("opens the folder an item is in from its location", async () => {
@@ -1590,9 +1650,13 @@ describe("properties", () => {
     expect(within(dialog).queryByText(/could not be loaded/)).toBeNull();
   });
 
-  it("counts the children of a folder that is not open", async () => {
+  it("counts a folder up as the server walks it", async () => {
     loggedIn();
-    serve(dir("/", root), stat("/docs/", { numDirs: 1, numFiles: 3 }));
+    serve(
+      dir("/", root),
+      stat("/docs/", { numDirs: 1, numFiles: 3 }),
+      walkRoute
+    );
     await boot("/fb/files/");
 
     fireEvent.contextMenu(await screen.findByText("docs"));
@@ -1601,10 +1665,140 @@ describe("properties", () => {
     );
     const dialog = await properties();
 
+    // Until the count reports, what is directly inside.
     await vi.waitFor(() =>
-      expect(property(dialog, "Contents")).toBe("3 files, 1 folder")
+      expect(property(dialog, "Contents")).toBe(
+        "3 files, 1 folder directly inside"
+      )
     );
-    expect(property(dialog, "Size")).toBeNull();
+    expect(walks.map((walk) => walk.url)).toEqual(["/fb/api/dirsize/docs/"]);
+    expect(
+      within(dialog).getByRole("progressbar", { name: "Counting the contents" })
+    ).toBeTruthy();
+
+    walks[0].stream.write(progress({ files: 120, dirs: 9, size: 3000 }));
+    await vi.waitFor(() =>
+      expect(property(dialog, "Contents")).toBe("120 files, 9 folders")
+    );
+    expect(property(dialog, "Size")).toContain("3,000 bytes");
+    expect(within(dialog).getByRole("button", { name: "Stop" })).toBeTruthy();
+
+    walks[0].stream.write(
+      progress({ files: 300, dirs: 20, size: 9000, errors: 2, done: true })
+    );
+    walks[0].stream.end();
+    await vi.waitFor(() =>
+      expect(property(dialog, "Contents")).toBe("300 files, 20 folders")
+    );
+    expect(property(dialog, "Size")).toBe("8.79 KiB (9,000 bytes)");
+    expect(within(dialog).queryByRole("progressbar")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(
+      within(dialog).getByText("2 folders could not be read.")
+    ).toBeTruthy();
+  });
+
+  it("stops counting and keeps the partial totals", async () => {
+    loggedIn();
+    serve(dir("/", root), walkRoute);
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("docs"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+    await vi.waitFor(() => expect(walks).toHaveLength(1));
+    walks[0].stream.write(progress({ files: 5, dirs: 1, size: 500 }));
+    await vi.waitFor(() =>
+      expect(property(dialog, "Contents")).toBe("5 files, 1 folder")
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop" }));
+    expect(walks[0].signal.aborted).toBe(true);
+    await vi.waitFor(() =>
+      expect(property(dialog, "Contents")).toBe("At least 5 files, 1 folder")
+    );
+    expect(property(dialog, "Size")).toContain("At least 500 bytes");
+    expect(within(dialog).queryByRole("progressbar")).toBeNull();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Count again" })
+    );
+    await vi.waitFor(() => expect(walks).toHaveLength(2));
+    expect(within(dialog).getByRole("progressbar")).toBeTruthy();
+  });
+
+  it("closing the dialog stops the count", async () => {
+    loggedIn();
+    serve(dir("/", root), walkRoute);
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("docs"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+    await vi.waitFor(() => expect(walks).toHaveLength(1));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "OK" }));
+    await vi.waitFor(() => expect(walks[0].signal.aborted).toBe(true));
+  });
+
+  it("marks totals cut off or stopped by the server's time limit", async () => {
+    loggedIn();
+    serve(dir("/", root), walkRoute);
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("docs"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+    await vi.waitFor(() => expect(walks).toHaveLength(1));
+    walks[0].stream.write(
+      progress({ files: 7, dirs: 2, size: 70, timedOut: true, done: true })
+    );
+    walks[0].stream.end();
+
+    await vi.waitFor(() =>
+      expect(property(dialog, "Contents")).toBe("At least 7 files, 2 folders")
+    );
+    expect(
+      within(dialog).getByText(
+        "Counting stopped at the server's time limit, so the totals are incomplete."
+      )
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: "Count again" })
+    ).toBeTruthy();
+  });
+
+  it("retries a count the server turned away once, then gives up", async () => {
+    loggedIn();
+    let tries = 0;
+    serve(dir("/", root), (url) => {
+      if (!url.startsWith("/fb/api/dirsize/")) return undefined;
+      tries++;
+      return new Response("429 Too Many Requests", { status: 429 });
+    });
+    await boot("/fb/files/");
+
+    fireEvent.contextMenu(await screen.findByText("docs"));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByText("Properties")
+    );
+    const dialog = await properties();
+
+    expect(
+      await within(dialog).findByText(
+        "The size of the folder could not be calculated.",
+        {},
+        { timeout: 3000 }
+      )
+    ).toBeTruthy();
+    expect(tries).toBe(2);
+    expect(property(dialog, "Size")).toBe("—Count again");
   });
 
   it("shows where a link points and copies it", async () => {

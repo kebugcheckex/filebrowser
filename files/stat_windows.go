@@ -24,3 +24,8 @@ func extendedStat(fi os.FileInfo, _ string, _ bool) (extStat, bool) {
 		accessed: filetime(attrs.LastAccessTime),
 	}, true
 }
+
+// diskID knows no blocks or inodes on Windows.
+func diskID(_ os.FileInfo) (diskUse, bool) {
+	return diskUse{}, false
+}

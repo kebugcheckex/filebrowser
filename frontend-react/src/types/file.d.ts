@@ -108,3 +108,26 @@ interface RecursiveEntry {
   modified: string;
   isDir: boolean;
 }
+
+/** One line of GET /api/dirsize: the totals of a folder walk so far. */
+interface DirSize {
+  files: number;
+  dirs: number;
+  size: number;
+  /** Missing where the server's platform does not say. */
+  sizeOnDisk?: number;
+  /** Folders that could not be read. */
+  errors?: number;
+  /** Some hard links may be counted twice in sizeOnDisk. */
+  approx?: boolean;
+  /** The last line. A stream that ends without it was cut off. */
+  done?: boolean;
+  /** The server stopped the walk at its time limit. */
+  timedOut?: boolean;
+}
+
+/** GET /api/usage: the volume a folder is on. */
+interface DiskUsage {
+  total: number;
+  used: number;
+}

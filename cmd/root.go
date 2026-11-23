@@ -107,6 +107,7 @@ func addServerFlags(flags *pflag.FlagSet) {
 	flags.String("socket", "", "socket to listen to (cannot be used with address, port, cert nor key flags)")
 	flags.StringP("baseURL", "b", "", "base url")
 	flags.String("tokenExpirationTime", "2h", "user session timeout")
+	flags.String("dirSizeTimeout", "10m", "how long the size of a folder may take to compute")
 	flags.Bool("disableThumbnails", false, "disable image thumbnails")
 	flags.Bool("disablePreviewResize", false, "disable resize of image previews")
 	flags.Bool("disableExec", true, "disables Command Runner feature")
@@ -335,6 +336,10 @@ func getServerSettings(v *viper.Viper, st *storage.Storage) (*settings.Server, e
 		server.TokenExpirationTime = v.GetString("tokenExpirationTime")
 	}
 
+	if v.IsSet("dirSizeTimeout") {
+		server.DirSizeTimeout = v.GetString("dirSizeTimeout")
+	}
+
 	if v.IsSet("disableThumbnails") {
 		server.EnableThumbnails = !v.GetBool("disableThumbnails")
 	}
@@ -479,6 +484,7 @@ func quickSetup(v *viper.Viper, s *storage.Storage) error {
 		Address:                v.GetString("address"),
 		Root:                   v.GetString("root"),
 		TokenExpirationTime:    v.GetString("tokenExpirationTime"),
+		DirSizeTimeout:         v.GetString("dirSizeTimeout"),
 		EnableThumbnails:       !v.GetBool("disableThumbnails"),
 		ResizePreview:          !v.GetBool("disablePreviewResize"),
 		EnableExec:             !v.GetBool("disableExec"),

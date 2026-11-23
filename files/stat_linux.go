@@ -40,3 +40,18 @@ func extendedStat(fi os.FileInfo, realPath string, follow bool) (extStat, bool) 
 	}
 	return ext, true
 }
+
+// diskID reads what a size walk needs from a lstat result: the blocks it
+// takes, its link count, and the device and inode that identify it.
+func diskID(fi os.FileInfo) (diskUse, bool) {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return diskUse{}, false
+	}
+	return diskUse{
+		blocks: st.Blocks,
+		links:  uint64(st.Nlink), //nolint:unconvert // narrower on some systems
+		dev:    uint64(st.Dev),   //nolint:unconvert,gosec // a key, not a number
+		ino:    st.Ino,
+	}, true
+}

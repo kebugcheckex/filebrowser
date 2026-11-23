@@ -79,6 +79,7 @@ func NewHandler(
 	api.PathPrefix("/tus").Handler(monkey(tusDeleteHandler(uploadCache), "/api/tus")).Methods("DELETE")
 
 	api.PathPrefix("/usage").Handler(monkey(diskUsage, "/api/usage")).Methods("GET")
+	api.PathPrefix("/dirsize").Handler(monkey(dirSizeHandler, "/api/dirsize")).Methods("GET")
 	api.PathPrefix("/properties").Handler(monkey(propertiesGetHandler, "/api/properties")).Methods("GET")
 
 	api.Handle("/shares", monkey(shareListHandler, "")).Methods("GET")

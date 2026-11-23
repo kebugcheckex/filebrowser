@@ -62,6 +62,7 @@ type Server struct {
 	ImageResolutionCal     bool   `json:"imageResolutionCalculation"`
 	AuthHook               string `json:"authHook"`
 	TokenExpirationTime    string `json:"tokenExpirationTime"`
+	DirSizeTimeout         string `json:"dirSizeTimeout"`
 	FollowExternalSymlinks bool   `json:"followExternalSymlinks"`
 }
 
@@ -78,6 +79,21 @@ func (s *Server) GetTokenExpirationTime(fallback time.Duration) time.Duration {
 	duration, err := time.ParseDuration(s.TokenExpirationTime)
 	if err != nil {
 		log.Printf("[WARN] Failed to parse tokenExpirationTime: %v", err)
+		return fallback
+	}
+	return duration
+}
+
+// GetDirSizeTimeout is how long a folder size walk may run, or fallback if
+// it is not set or not a valid positive duration.
+func (s *Server) GetDirSizeTimeout(fallback time.Duration) time.Duration {
+	if s.DirSizeTimeout == "" {
+		return fallback
+	}
+
+	duration, err := time.ParseDuration(s.DirSizeTimeout)
+	if err != nil || duration <= 0 {
+		log.Printf("[WARN] Invalid dirSizeTimeout %q, using %s", s.DirSizeTimeout, fallback)
 		return fallback
 	}
 	return duration

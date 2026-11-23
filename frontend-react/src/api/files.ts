@@ -8,6 +8,7 @@ import { useAuthStore } from "@/stores/auth";
 import { baseURL } from "@/utils/constants";
 import { isEncodableResponse, makeRawResource } from "@/utils/encodings";
 import { canUseTus, upload as postTus, UPLOAD_ABORTED } from "./tus";
+import { readLines } from "./lines";
 import {
   createURL,
   fetchJSON,
@@ -343,4 +344,28 @@ async function postResources(
 
     request.send(bufferContent ?? (content === "" ? null : (content as Blob)));
   });
+}
+
+/**
+ * Walks the folder at `url` on the server and calls `onProgress` with its
+ * totals about four times a second. Resolves with the last totals, which
+ * have `done` set unless the stream was cut off.
+ */
+export async function dirSize(
+  url: string,
+  signal: AbortSignal,
+  onProgress: (totals: DirSize) => void
+): Promise<DirSize | undefined> {
+  const res = await fetchURL(`/api/dirsize${removePrefix(url)}`, { signal });
+  let last: DirSize | undefined;
+  await readLines(res, signal, (line) => {
+    last = JSON.parse(line) as DirSize;
+    onProgress(last);
+  });
+  return last;
+}
+
+/** The size and use of the volume the folder at `url` is on. */
+export function usage(url: string, signal?: AbortSignal) {
+  return fetchJSON<DiskUsage>(`/api/usage${removePrefix(url)}`, { signal });
 }
