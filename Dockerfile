@@ -1,3 +1,15 @@
+## ffprobe for the audio and video details, built for the target platform
+## on the build platform (see docker/ffprobe/build.sh)
+FROM --platform=$BUILDPLATFORM tonistiigi/xx:1.10.0 AS xx
+
+FROM --platform=$BUILDPLATFORM alpine:3.23 AS ffprobe
+COPY --from=xx / /
+RUN apk --no-cache add clang lld llvm make xz
+ARG TARGETPLATFORM
+RUN xx-apk --no-cache add musl-dev gcc
+COPY docker/ffprobe/build.sh /build.sh
+RUN /build.sh
+
 ## Multistage build: First stage fetches dependencies
 FROM alpine:3.23 AS fetcher
 
@@ -22,6 +34,7 @@ COPY --chown=user:user filebrowser /bin/filebrowser
 COPY --chown=user:user docker/common/ /
 COPY --chown=user:user docker/alpine/ /
 COPY --chown=user:user --from=fetcher /sbin/tini-static /bin/tini
+COPY --from=ffprobe /out/ffprobe /bin/ffprobe
 COPY --from=fetcher /JSON.sh /JSON.sh
 COPY --from=fetcher /etc/ca-certificates.conf /etc/ca-certificates.conf
 COPY --from=fetcher /etc/ca-certificates /etc/ca-certificates

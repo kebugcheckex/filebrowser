@@ -1,3 +1,15 @@
+## ffprobe for the audio and video details, built for the target platform
+## on the build platform (see docker/ffprobe/build.sh)
+FROM --platform=$BUILDPLATFORM tonistiigi/xx:1.10.0 AS xx
+
+FROM --platform=$BUILDPLATFORM alpine:3.23 AS ffprobe
+COPY --from=xx / /
+RUN apk --no-cache add clang lld llvm make xz
+ARG TARGETPLATFORM
+RUN xx-apk --no-cache add musl-dev gcc
+COPY docker/ffprobe/build.sh /build.sh
+RUN /build.sh
+
 FROM ghcr.io/linuxserver/baseimage-alpine:3.23
 
 RUN apk update && \
@@ -9,6 +21,7 @@ RUN mkdir -p /config /database /srv && \
 
 # Copy files and set permissions
 COPY filebrowser /bin/filebrowser
+COPY --from=ffprobe /out/ffprobe /usr/bin/ffprobe
 COPY docker/common/ /
 COPY docker/s6/ /
 

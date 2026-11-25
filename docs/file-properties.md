@@ -186,7 +186,8 @@ Three new endpoints, all `GET`, all wrapped in `withUser`, and all registered un
         "frameRate": "30000/1001", "pixelFormat": "yuv420p", "bitRate": 1800000 },
       { "kind": "audio", "codec": "aac", "channels": 2, "channelLayout": "stereo",
         "sampleRate": 48000, "language": "eng" },
-      { "kind": "subtitle", "codec": "mov_text", "language": "eng" }
+      { "kind": "subtitle", "codec": "mov_text", "language": "eng" },
+      { "kind": "video", "codec": "mjpeg", "width": 500, "height": 500, "cover": true }
     ],
     "tags": { "title": "…", "artist": "…", "album": "…", "date": "…", "track": "…" },
     "chapters": 12
@@ -199,6 +200,7 @@ Three new endpoints, all `GET`, all wrapped in `withUser`, and all registered un
 
 - At most one of the type objects is present. An empty object means the server has no details for this type.
 - `unavailable` lets the UI say "Install ffprobe on the server to see video details" instead of showing nothing. The message is shown only to admins, and other users see nothing.
+- `cover` marks a picture attached to the file, such as an album cover, which ffprobe reports as a video stream. `tags` is left out when the file has none of the five tags.
 - Requires `Perm.Download`, because these values come from the content: EXIF, GPS, tags, line counts. Without the permission the response is `403`, and the UI hides the Details tab.
 - **PDF details are computed in the browser**, not here. The Details tab loads `pdfjs-dist` lazily (it is already split into the PDF viewer's chunk), opens the file through `/api/raw` with Range requests, and reads `numPages`, `getMetadata()` (title, author, subject, producer, creator, creation and modification dates, PDF version), and whether the file is encrypted. This keeps a PDF parser out of the Go binary. The same Download permission applies, because `/api/raw` enforces it.
 
@@ -269,24 +271,31 @@ Configuration, following the existing flag style (also as `FB_*` environment var
 
 These are startup flags of the root command, like `--cacheDir`. They are not `settings.Server` fields stored in the database, because the binary path belongs to the host and not to the configuration that the UI edits.
 
+At startup the server runs `ffprobe -hide_banner -protocols` once and uses the binary only if it lists the `fd` input protocol, which FFmpeg added in 6.0. An older or missing binary is logged, and media is then reported as `unavailable`.
+
 The invocation, which is the security-sensitive part:
 
 ```go
 cmd := exec.CommandContext(ctx, ffprobePath,
     "-v", "error", "-hide_banner",
-    "-protocol_whitelist", "file,pipe",
-    "-print_format", "json", "-show_format", "-show_streams", "-show_chapters",
-    "-i", input)
+    "-protocol_whitelist", "fd",
+    "-format_whitelist", ffprobeFormats, // the demuxers below
+    "-print_format", "json=compact=1",
+    "-show_entries", ffprobeEntries,     // only the fields of the API shape
+    "-i", "fd:")
+cmd.Stdin = f                 // the *os.File opened through the user's Fs
 cmd.Env = []string{}          // nothing from the server's environment
-cmd.ExtraFiles = []*os.File{f}
+cmd.Dir = os.TempDir()
+cmd.WaitDelay = time.Second
 ```
 
-- **The file is opened by the server, through the user's `Fs`, and handed to `ffprobe` as file descriptor 3.** `input` is `file:/dev/fd/3` on Linux and macOS. `ffprobe` never receives a path chosen by the user, so it cannot follow a symlink that was swapped in after the check (a race between check and use), and it cannot be steered to another protocol. On Windows, where descriptors cannot be passed this way, `input` is `file:` plus the real path from `ScopedFs.RealPath`, opened only after the scoped `Stat` succeeded. The `file:` prefix keeps a name such as `concat:…` or `http:…` from being read as a protocol. `-protocol_whitelist` is a second guard against references inside the container (HLS playlists, `.ffconcat`) that point elsewhere.
-- No shell. Arguments are passed as an argv list. The path never appears in an argument on Unix.
-- A 15 s timeout (`CommandContext` kills the process), at most 2 concurrent probes per server, and stdout read through `io.LimitReader` at 4 MiB. Probing a file that is not a media file fails quickly and leaves the section out.
-- Only the fields in the API shape above are copied out of the `ffprobe` JSON, so new `ffprobe` versions cannot leak extra fields into the API by accident.
-- **Cache.** When `--cacheDir` is set, results are stored in the existing `diskcache` under a key built from the real path, size, and mtime, so reopening the dialog on a large file over network storage is instant. Without a cache directory, nothing is cached.
-- **Packaging.** The default image (busybox) stays as it is. The doc page `www/docs` explains how to add `ffprobe` (for example `FROM filebrowser/filebrowser` plus a static `ffprobe` binary, or the s6 image with `apk add ffmpeg`). A separate image tag with `ffprobe` included is an open question.
+- **The file is opened by the server, through the user's `Fs`, and handed to `ffprobe` as its standard input.** The input is `fd:`, which reads (and seeks in) standard input, so a file whose `moov` atom is at the end works. `ffprobe` never receives a path chosen by the user, so it cannot follow a symlink that was swapped in after the check (a race between check and use), and it cannot be steered to another protocol. The `*os.File` is unwrapped from the `afero.BasePathFile` layers of the scoped filesystem; a filesystem that is not on disk has no descriptor, and the section is left out.
+- **References inside a file go nowhere.** `-protocol_whitelist fd` means an HLS playlist, a `.ffconcat` list, or a QuickTime reference cannot open another file or URL, and `-format_whitelist` limits the demuxers to plain media containers (no `hls`, `concat`, `image2` or `tee`). FFmpeg already refuses the known vectors for `fd:` input by itself (HLS needs an extension, concat's safe mode rejects absolute names, and relative names resolve against `fd:`); the whitelists are the second guard, and `TestFFprobeInvocation` pins them.
+- No shell. Arguments are passed as an argv list. The path never appears in an argument, so every platform uses the same invocation (Windows is untested).
+- A 15 s timeout (`CommandContext` kills the process, and `WaitDelay` bounds the wait for its pipes), at most 2 concurrent probes per server, stdout read through `io.LimitReader` at 4 MiB (more kills the process), and stderr kept to 4 KiB for the server log. Probing a file that is not a media file fails quickly and leaves the section out.
+- Only the fields in the API shape above are asked for with `-show_entries` and copied out of the `ffprobe` JSON, so new `ffprobe` versions cannot leak extra fields (file names, comments, encoder strings, handler names) into the API by accident. Strings are clipped (tags to 1 KiB, the rest to 128 bytes) and made valid UTF-8.
+- **Cache.** Results are stored in the existing `diskcache` under `media/v1/<real path>/<size>/<mtime>`, taken from the opened file, so reopening the dialog on a large file over network storage is instant. A failed probe is not cached. Without `--cacheDir`, nothing is cached.
+- **Packaging.** Both Docker images include a minimal static `ffprobe` (about 8 MB) built by `docker/ffprobe/build.sh` from the FFmpeg source with a pinned checksum: only the `fd` protocol, the parsers, the demuxers in `ffprobeFormats`, and the common audio and video decoders (needed for profiles, pixel formats and channel layouts), with no network, devices, filters or encoders. It is cross-compiled with `tonistiigi/xx` on the build platform, so the ARM images do not compile FFmpeg under QEMU. A binary installation uses whatever `ffprobe` is in `PATH`, or `--ffprobe`.
 
 ## Frontend design
 
@@ -368,11 +377,13 @@ Each milestone ships on its own, in this order. The easy and common cases come f
 
 As built: `DetailsTab.tsx` renders every server section, `PdfDetails.tsx` is the lazy pdf.js part, and `useNumbers.ts` holds the number and size formatting the tabs share, instead of one component per section. The tab is offered for images, text, PDFs, and zip files, and for any other file once the server describes it. It is rendered when first opened and kept, so a PDF is read once, and a password-protected PDF is not opened. The server is not asked about a PDF.
 
-### 5. Audio and video through `ffprobe`
+### 5. Audio and video through `ffprobe` — done
 
 - The flags, startup detection, and the hardened invocation (descriptor passing, timeout, concurrency, output cap).
 - Media details: duration, container, overall bit rate, streams (codec, resolution, frame rate, channels, sample rate, language), tags (title, artist, album, year, track), and the chapter count.
-- The `diskcache` cache, the admin hint when `ffprobe` is missing, and documentation for adding `ffprobe` to the Docker image.
+- The `diskcache` cache, the admin hint when `ffprobe` is missing, and `ffprobe` in the Docker images.
+
+As built: the file is passed as standard input (`fd:`) rather than as descriptor 3, which needs FFmpeg 6.0 and removes the Windows path case. Both images include a minimal static `ffprobe` instead of documenting how to add one (open question 2). `mediaSections.ts` builds the Details tab's Media, Tags and per-stream sections; data and attachment streams are not shown, and cover art is labeled as such.
 
 ### 6. Extras
 
@@ -398,6 +409,6 @@ Not planned, and recorded so that they are not rediscovered:
 ## Open questions
 
 1. **Should the server root's real path ever be shown, for example to admins?** The proposal never shows it. Admins can see it in the server settings anyway.
-2. **Should there be a published image variant with `ffprobe`?** It adds about 70 MB to an image of about 30 MB. The proposal documents how to add it instead.
+2. ~~**Should there be a published image variant with `ffprobe`?**~~ Resolved: both images include a minimal static `ffprobe` of about 8 MB (a distribution `ffmpeg` package would add about 70 MB). `--disableMediaInfo` turns it off.
 3. **Should GPS coordinates be shown?** They are the user's own data and require download permission, so the proposal shows them as numbers, without a map link, since the app makes no external requests. A per-instance switch could hide them if someone wants that.
 4. **Alt+Enter or Ctrl/Cmd+I?** Alt+Enter matches Windows. Cmd+I matches Finder but conflicts with "italic" habits and with Safari. The proposal uses Alt+Enter only.

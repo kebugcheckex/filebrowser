@@ -78,6 +78,12 @@ Where:
 
 Both `settings.json` and `filebrowser.db` will automatically be initialized if they don't exist.
 
+### Audio and video details
+
+Both images include a small `ffprobe`, which the properties dialog uses to show the duration, codecs, streams and tags of audio and video files. It reads only the file it is given and has no network access. To turn it off, set `--disableMediaInfo` (or `FB_DISABLE_MEDIA_INFO=true`).
+
+Outside Docker, File Browser looks for `ffprobe` (FFmpeg 6.0 or later) in `PATH` at startup, or uses the one set with `--ffprobe`, and logs which one it uses. Without it, the other details still work, and administrators see a note in the dialog.
+
 File Browser is now up and running. Read the ["First Boot"](#first-boot) section for more information.
 
 ## First Boot
