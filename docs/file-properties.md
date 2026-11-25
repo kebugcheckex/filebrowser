@@ -253,12 +253,12 @@ type Extractor interface {
 
 | Extractor | How | Limits |
 | --- | --- | --- |
-| `image` | `image.DecodeConfig` (resolution, format, color model). `go-exif/v3` on the first 64 KiB for JPEG, TIFF, and HEIC EXIF | No full decode. Respects `--disableImageResolutionCalc` |
+| `image` | `image.DecodeConfig` (resolution, format, color model). `go-exif/v3` on the first 128 KiB for JPEG, TIFF, and HEIC EXIF, which leaves room for the maker notes that some cameras write before the GPS block | No full decode. Respects `--disableImageResolutionCalc`, which also skips the format and color model |
 | `text` | Stream the file: count `\n`, detect CRLF and LF, BOM, and UTF-8 validity | At most 10 MiB, the text viewer's limit. Beyond that, `truncated: true` |
-| `archive` | `archive/zip` reads the central directory: entry count, sum of uncompressed sizes, encryption flag | Never decompresses, so a zip bomb costs nothing. Tar formats need a full read and are left out |
+| `archive` | Streams the zip central directory (end record, zip64 records, then one header at a time): entry count, sum of uncompressed sizes, encryption flag. Not `archive/zip`, which holds every entry in memory | Never decompresses, so a zip bomb costs nothing. Memory stays bounded for millions of entries. Tar formats need a full read and are left out |
 | `media` | `ffprobe` (next section) | Timeout, concurrency cap, output cap |
 
-The extractor runs with a 15 s context. A failure returns `200` with that section left out and the error logged. One broken file must not turn the Details tab into an error page.
+The extractor runs with a 15 s context. A failure, or a panic in a parser, returns `200` with that section left out and the error logged. One broken file must not turn the Details tab into an error page. Pipes, sockets and devices answer `{}` without being opened, because reading a pipe blocks.
 
 ### `ffprobe` (`files/details/ffprobe.go`)
 
@@ -360,11 +360,13 @@ Each milestone ships on its own, in this order. The easy and common cases come f
 - `useDirSize`, the progress bar, Stop, and the "at least" state. The recursive file and folder counts replace the direct ones.
 - Multiple selection includes folder totals. The scope root shows free space from `/api/usage`.
 
-### 4. Details without external tools (`/api/details`)
+### 4. Details without external tools (`/api/details`) — done
 
 - The extractor registry. Image (format, color model, EXIF including the date taken and GPS), text (lines, line endings, BOM, encoding), and zip archives.
 - PDF details in the browser through the lazily loaded pdf.js.
 - The Details tab and its permission gating.
+
+As built: `DetailsTab.tsx` renders every server section, `PdfDetails.tsx` is the lazy pdf.js part, and `useNumbers.ts` holds the number and size formatting the tabs share, instead of one component per section. The tab is offered for images, text, PDFs, and zip files, and for any other file once the server describes it. It is rendered when first opened and kept, so a PDF is read once, and a password-protected PDF is not opened. The server is not asked about a PDF.
 
 ### 5. Audio and video through `ffprobe`
 

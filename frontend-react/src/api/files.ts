@@ -200,6 +200,13 @@ export function properties(url: string, signal?: AbortSignal) {
   });
 }
 
+/** What the content of the file at `url` says about it, for the dialog. */
+export function details(url: string, signal?: AbortSignal) {
+  return fetchJSON<ResourceDetails>(`/api/details${removePrefix(url)}`, {
+    signal,
+  });
+}
+
 async function resourceAction(url: string, method: ApiMethod) {
   url = removePrefix(url);
   return fetchURL(`/api/resources${url}`, { method });

@@ -21,6 +21,7 @@ import FileIcon from "@/components/files/FileIcon";
 import Thumbnail from "@/components/files/Thumbnail";
 import { fullTime, humanTime } from "@/components/files/format";
 import ChecksumsTab from "@/components/files/properties/ChecksumsTab";
+import DetailsTab from "@/components/files/properties/DetailsTab";
 import CopyButton from "@/components/files/properties/CopyButton";
 import PropertyList, {
   type Property,
@@ -33,6 +34,7 @@ import {
   parentPath,
 } from "@/components/files/properties/describe";
 import useDirSize from "@/components/files/properties/useDirSize";
+import useNumbers from "@/components/files/properties/useNumbers";
 import { useAuthStore } from "@/stores/auth";
 import { showError } from "@/stores/notifications";
 import { filesize } from "@/utils";
@@ -48,7 +50,13 @@ export interface PropertiesTarget {
   counts?: { dirs: number; files: number };
 }
 
-type TabId = "general" | "checksums";
+type TabId = "general" | "details" | "checksums";
+
+/** Whether the file is a zip archive, which the server can look into. */
+const isZip = (item: ResourceBase, mime?: string) =>
+  item.extension.toLowerCase() === ".zip" ||
+  mime === "application/zip" ||
+  mime === "application/x-zip-compressed";
 
 /**
  * The properties of a file, a folder or a selection, like the Properties
@@ -60,7 +68,7 @@ export default function PropertiesDialog({
   counts,
   onClose,
 }: PropertiesTarget & { onClose: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down("sm"));
@@ -70,6 +78,9 @@ export default function PropertiesDialog({
   const titleId = useId();
   const tabsId = useId();
   const [tab, setTab] = useState<TabId>("general");
+  // The tabs opened so far: a tab is rendered the first time it is opened,
+  // and kept, so that a PDF is not read again on every visit.
+  const [opened, setOpened] = useState<TabId[]>(["general"]);
   const [sums, setSums] = useState<Partial<Record<ChecksumAlg, string>>>({});
   const [pending, setPending] = useState<ChecksumAlg[]>([]);
   // What the server adds for one item: undefined while it loads, null if it
@@ -83,6 +94,15 @@ export default function PropertiesDialog({
   const singleUrl = single?.url;
   const isRoot =
     single !== undefined && single.isDir && parentPath(single.path) === null;
+  const singleKind = single === undefined ? undefined : kindOf(single);
+  const singleFile =
+    singleKind !== undefined &&
+    singleKind !== "folder" &&
+    singleKind !== "brokenLink";
+  // What the content says needs the download permission, as on the server.
+  // A PDF is read in the browser, so the server is not asked about it.
+  const askDetails = singleFile && canDownload && singleKind !== "pdf";
+  const [details, setDetails] = useState<ResourceDetails | null>();
 
   useEffect(() => {
     if (singleUrl === undefined) return;
@@ -92,6 +112,15 @@ export default function PropertiesDialog({
     });
     return () => controller.abort();
   }, [singleUrl]);
+
+  useEffect(() => {
+    if (!askDetails || singleUrl === undefined) return;
+    const controller = new AbortController();
+    api.details(singleUrl, controller.signal).then(setDetails, () => {
+      if (!controller.signal.aborted) setDetails(null);
+    });
+    return () => controller.abort();
+  }, [askDetails, singleUrl]);
 
   useEffect(() => {
     if (!isRoot || singleUrl === undefined) return;
@@ -106,17 +135,33 @@ export default function PropertiesDialog({
   const walk = useDirSize(
     items.filter((item) => item.isDir).map((item) => item.url)
   );
+  // The Details tab is shown for the kinds of files that have details, and
+  // for any other file the server found something to say about.
+  const hasDetails =
+    single !== undefined &&
+    singleFile &&
+    canDownload &&
+    (singleKind === "image" ||
+      singleKind === "text" ||
+      singleKind === "pdf" ||
+      isZip(single, stat?.mime) ||
+      (details !== undefined &&
+        details !== null &&
+        Object.keys(details).length > 0));
   const tabs: TabId[] =
     single !== undefined && !single.isDir && canDownload
-      ? ["general", "checksums"]
+      ? hasDetails
+        ? ["general", "details", "checksums"]
+        : ["general", "checksums"]
       : ["general"];
+  // A tab that is no longer offered falls back to General.
+  const shownTab = tabs.includes(tab) ? tab : "general";
+  const openTab = (id: TabId) => {
+    setTab(id);
+    setOpened((value) => (value.includes(id) ? value : [...value, id]));
+  };
 
-  const number = (value: number) =>
-    new Intl.NumberFormat(i18n.language).format(value);
-  const bytes = (size: number) =>
-    t("properties.bytes", { count: size, n: number(size) });
-  const sizeText = (size: number) =>
-    size < 1024 ? bytes(size) : `${filesize(size)} (${bytes(size)})`;
+  const { number, sizeText } = useNumbers();
   const filesAndFolders = (files: number, dirs: number) =>
     t("properties.filesAndFolders", {
       files: t("properties.files", { count: files, n: number(files) }),
@@ -438,7 +483,7 @@ export default function PropertiesDialog({
           role: "tabpanel",
           id: `${tabsId}-${id}-panel`,
           "aria-labelledby": `${tabsId}-${id}`,
-          hidden: tab !== id,
+          hidden: shownTab !== id,
         }
       : {};
 
@@ -486,8 +531,8 @@ export default function PropertiesDialog({
         </Box>
         {tabs.length > 1 ? (
           <Tabs
-            value={tab}
-            onChange={(_, value: TabId) => setTab(value)}
+            value={shownTab}
+            onChange={(_, value: TabId) => openTab(value)}
             sx={{ borderBottom: 1, borderColor: "divider" }}
           >
             {tabs.map((id) => (
@@ -518,6 +563,20 @@ export default function PropertiesDialog({
             </Typography>
           ))}
         </Box>
+        {single !== undefined &&
+          tabs.includes("details") &&
+          opened.includes("details") && (
+            <Box {...panel("details")}>
+              <DetailsTab
+                details={details}
+                pdfURL={
+                  singleKind === "pdf"
+                    ? api.getDownloadURL(single, true)
+                    : undefined
+                }
+              />
+            </Box>
+          )}
         {tabs.includes("checksums") && (
           <Box {...panel("checksums")}>
             <ChecksumsTab

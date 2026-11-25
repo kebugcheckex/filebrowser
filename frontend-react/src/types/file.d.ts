@@ -38,6 +38,56 @@ interface ResourceProperties {
   resolution?: { width: number; height: number };
 }
 
+/**
+ * GET /api/details (files/details): what a file's content says about it.
+ * At most one section is present; none means there is nothing to say.
+ */
+interface ResourceDetails {
+  image?: ImageDetails;
+  text?: TextDetails;
+  archive?: ArchiveDetails;
+}
+
+interface ImageDetails {
+  width?: number;
+  height?: number;
+  format?: string;
+  colorModel?: string;
+  exif?: {
+    make?: string;
+    model?: string;
+    lens?: string;
+    /** The camera's clock, as 2006-01-02T15:04:05 without a zone. */
+    taken?: string;
+    /** Seconds, as "1/250" or "2.5". */
+    exposure?: string;
+    fNumber?: number;
+    iso?: number;
+    /** Millimeters. */
+    focalLength?: number;
+    /** The EXIF orientation, 1 to 8. */
+    orientation?: number;
+    gps?: { lat: number; lon: number; alt?: number };
+  };
+}
+
+interface TextDetails {
+  lines: number;
+  lineEnding?: "lf" | "crlf" | "cr" | "mixed";
+  bom: boolean;
+  encoding?: "ascii" | "utf-8" | "utf-16le" | "utf-16be";
+  /** Only the first 10 MiB were read, so `lines` is a lower bound. */
+  truncated: boolean;
+}
+
+interface ArchiveDetails {
+  format: string;
+  entries: number;
+  /** What the entries claim; nothing is decompressed. */
+  uncompressedSize: number;
+  encrypted: boolean;
+}
+
 interface Resource extends ResourceBase {
   items: ResourceItem[];
   numDirs: number;

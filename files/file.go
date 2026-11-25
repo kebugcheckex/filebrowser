@@ -221,6 +221,12 @@ func (i *FileInfo) RealPath() string {
 	return i.Path
 }
 
+// MIMEType is the media type detectType found, without parameters such as
+// the charset, or "" before detectType ran or when it found none.
+func (i *FileInfo) MIMEType() string {
+	return mediaType(i.mimeType)
+}
+
 func (i *FileInfo) detectType(modify, saveContent, readHeader bool, calcImgRes bool) error {
 	if IsNamedPipe(i.Mode) {
 		i.Type = "blob"
