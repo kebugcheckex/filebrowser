@@ -44,8 +44,51 @@ interface ResourceProperties {
  */
 interface ResourceDetails {
   image?: ImageDetails;
+  media?: MediaDetails;
   text?: TextDetails;
   archive?: ArchiveDetails;
+  /** Details that apply but the server cannot compute, such as "media" without ffprobe. */
+  unavailable?: string[];
+}
+
+/** What ffprobe says about an audio or video file. */
+interface MediaDetails {
+  /** Seconds. */
+  duration?: number;
+  /** ffprobe's demuxer names, such as "mov,mp4,m4a,3gp,3g2,mj2". */
+  container?: string;
+  /** Bits per second. */
+  bitRate?: number;
+  streams: MediaStreamDetails[];
+  tags?: {
+    title?: string;
+    artist?: string;
+    album?: string;
+    date?: string;
+    track?: string;
+  };
+  chapters?: number;
+}
+
+interface MediaStreamDetails {
+  /** "video", "audio", "subtitle", "data" or "attachment". */
+  kind: string;
+  codec?: string;
+  profile?: string;
+  width?: number;
+  height?: number;
+  /** A fraction, such as "30000/1001". */
+  frameRate?: string;
+  pixelFormat?: string;
+  bitRate?: number;
+  channels?: number;
+  channelLayout?: string;
+  /** Hz. */
+  sampleRate?: number;
+  /** An ISO 639-2 code, such as "eng". */
+  language?: string;
+  /** A picture attached to the file, such as an album cover. */
+  cover?: boolean;
 }
 
 interface ImageDetails {

@@ -1,6 +1,6 @@
 // Package details reads what a file's content says about it, for the
 // Details tab of the properties dialog: the size and camera data of an
-// image, the lines of a text file, the entries of an archive. Each kind of
+// image, the lines of a text file, the entries of an archive, the streams of a video. Each kind of
 // file has an Extractor, so each can be added and tested alone. See
 // docs/file-properties.md.
 //
@@ -11,6 +11,7 @@ package details
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -39,19 +40,25 @@ type Options struct {
 	// ImageResolution allows decoding an image's header for its size,
 	// format and color model (--disableImageResolutionCalc turns it off).
 	ImageResolution bool
+	// Media describes audio and video through ffprobe. Nil leaves them out
+	// (--disableMediaInfo); a Prober without a binary marks them
+	// unavailable.
+	Media *Prober
 }
 
 // Details maps the name of an extractor to what it found. At most one is
 // present; an empty map means there is nothing to say about the file.
+// "unavailable" lists an extractor that applies but that the server cannot
+// run, such as "media" without ffprobe.
 type Details map[string]any
 
 // Extractors are the extractors in the order they are tried.
 func Extractors(opts Options) []Extractor {
-	return []Extractor{
-		imageExtractor{resolution: opts.ImageResolution},
-		archiveExtractor{},
-		textExtractor{},
+	extractors := []Extractor{imageExtractor{resolution: opts.ImageResolution}}
+	if opts.Media != nil {
+		extractors = append(extractors, mediaExtractor{prober: opts.Media})
 	}
+	return append(extractors, archiveExtractor{}, textExtractor{})
 }
 
 // Extract runs the first extractor that applies to fi. One that fails is
@@ -66,7 +73,9 @@ func Extract(ctx context.Context, fs afero.Fs, fi *files.FileInfo, extractors []
 			continue
 		}
 		value, err := run(ctx, fs, fi, extractor)
-		if err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			result["unavailable"] = []string{extractor.Name()}
+		} else if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("details: %s of %s: %v", extractor.Name(), fi.Path, err)
 			}

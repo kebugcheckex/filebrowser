@@ -63,7 +63,7 @@ func newUITestHandler(t *testing.T, baseURL string, assetsFs fs.FS) http.Handler
 	}
 
 	server := &settings.Server{Root: t.TempDir(), BaseURL: baseURL}
-	h, err := NewHandler(nil, nil, nil, st, server, assetsFs)
+	h, err := NewHandler(nil, nil, nil, st, server, assetsFs, nil)
 	if err != nil {
 		t.Fatalf("failed to build handler: %v", err)
 	}

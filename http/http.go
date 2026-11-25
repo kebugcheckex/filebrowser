@@ -6,6 +6,7 @@ import (
 
 	"github.com/gorilla/mux"
 
+	"github.com/filebrowser/filebrowser/v2/files/details"
 	"github.com/filebrowser/filebrowser/v2/settings"
 	"github.com/filebrowser/filebrowser/v2/storage"
 )
@@ -23,6 +24,7 @@ func NewHandler(
 	store *storage.Storage,
 	server *settings.Server,
 	assetsFs fs.FS,
+	prober *details.Prober,
 ) (http.Handler, error) {
 	server.Clean()
 
@@ -81,7 +83,7 @@ func NewHandler(
 	api.PathPrefix("/usage").Handler(monkey(diskUsage, "/api/usage")).Methods("GET")
 	api.PathPrefix("/dirsize").Handler(monkey(dirSizeHandler, "/api/dirsize")).Methods("GET")
 	api.PathPrefix("/properties").Handler(monkey(propertiesGetHandler, "/api/properties")).Methods("GET")
-	api.PathPrefix("/details").Handler(monkey(detailsGetHandler, "/api/details")).Methods("GET")
+	api.PathPrefix("/details").Handler(monkey(detailsGetHandler(prober), "/api/details")).Methods("GET")
 
 	api.Handle("/shares", monkey(shareListHandler, "")).Methods("GET")
 	api.PathPrefix("/share").Handler(monkey(shareGetsHandler, "/api/share")).Methods("GET")

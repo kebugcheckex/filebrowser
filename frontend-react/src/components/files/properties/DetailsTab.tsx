@@ -9,6 +9,8 @@ import PropertyList, {
   type Property,
 } from "@/components/files/properties/PropertyList";
 import useNumbers from "@/components/files/properties/useNumbers";
+import mediaSections from "@/components/files/properties/mediaSections";
+import { useAuthStore } from "@/stores/auth";
 
 // pdf.js is large, so it is loaded with the PDF viewer's chunk, and only
 // when the tab of a PDF is opened.
@@ -65,8 +67,9 @@ function rows(...list: (Property | false | undefined)[]): Property[] {
 
 /**
  * The Details tab: what the content of a file says about it. The server
- * reads images, text and zip archives (`details`: undefined while it loads,
- * null if it failed); a PDF is read here, with pdf.js.
+ * reads images, audio and video, text and zip archives (`details`:
+ * undefined while it loads, null if it failed); a PDF is read here, with
+ * pdf.js.
  */
 export default function DetailsTab({
   details,
@@ -76,8 +79,9 @@ export default function DetailsTab({
   /** Read in the browser instead, for a PDF. */
   pdfURL?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { number, sizeText } = useNumbers();
+  const admin = useAuthStore((state) => state.user?.perm.admin === true);
 
   if (pdfURL !== undefined) {
     return (
@@ -95,7 +99,10 @@ export default function DetailsTab({
     t(value ? "properties.yes" : "properties.no");
   const sections: { title: string; rows: Property[] }[] = [];
 
-  const { image, text, archive } = details;
+  const { image, media, text, archive } = details;
+  // Only an admin can install ffprobe, so only an admin is told about it.
+  const mediaUnavailable =
+    admin && (details.unavailable?.includes("media") ?? false);
   if (image !== undefined) {
     const exif = image.exif;
     sections.push({
@@ -202,6 +209,10 @@ export default function DetailsTab({
     }
   }
 
+  if (media !== undefined) {
+    sections.push(...mediaSections(media, t, number, i18n.language));
+  }
+
   if (text !== undefined) {
     const lines = number(text.lines);
     sections.push({
@@ -244,12 +255,16 @@ export default function DetailsTab({
     });
   }
 
-  if (sections.length === 0) {
+  if (mediaUnavailable) {
+    return <DetailsMessage>{t("properties.mediaUnavailable")}</DetailsMessage>;
+  }
+  const shown = sections.filter((section) => section.rows.length > 0);
+  if (shown.length === 0) {
     return <DetailsMessage>{t("properties.noDetails")}</DetailsMessage>;
   }
   return (
     <>
-      {sections.map((section) => (
+      {shown.map((section) => (
         <DetailsSection key={section.title} {...section} />
       ))}
       {text?.truncated && (

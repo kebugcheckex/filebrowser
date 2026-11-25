@@ -59,9 +59,11 @@ filebrowser [flags]
       --dirSizeTimeout string          how long the size of a folder may take to compute (default "10m")
       --disableExec                    disables Command Runner feature (default true)
       --disableImageResolutionCalc     disables image resolution calculation by reading image files
+      --disableMediaInfo               disables audio and video details, even if ffprobe is found
       --disablePreviewResize           disable resize of image previews
       --disableThumbnails              disable image thumbnails
       --disableTypeDetectionByHeader   disables type detection by reading file headers
+      --ffprobe string                 path to the ffprobe binary for audio and video details (looked up in PATH if empty)
       --followExternalSymlinks         follow symlinks whose target is outside the user scope (unsafe)
   -h, --help                           help for filebrowser
       --imageProcessors int            image processors count (default 4)

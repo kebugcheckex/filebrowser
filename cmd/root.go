@@ -25,6 +25,7 @@ import (
 
 	"github.com/filebrowser/filebrowser/v2/auth"
 	"github.com/filebrowser/filebrowser/v2/diskcache"
+	"github.com/filebrowser/filebrowser/v2/files/details"
 	frontendreact "github.com/filebrowser/filebrowser/v2/frontend-react"
 	fbhttp "github.com/filebrowser/filebrowser/v2/http"
 	"github.com/filebrowser/filebrowser/v2/img"
@@ -92,6 +93,8 @@ func init() {
 	flags.String("cacheDir", "", "file cache directory (disabled if empty)")
 	flags.String("redisCacheUrl", "", "redis cache URL (for multi-instance deployments), e.g. redis://user:pass@host:port")
 	flags.Int("imageProcessors", 4, "image processors count")
+	flags.String("ffprobe", "", "path to the ffprobe binary for audio and video details (looked up in PATH if empty)")
+	flags.Bool("disableMediaInfo", false, "disables audio and video details, even if ffprobe is found")
 	addServerFlags(flags)
 }
 
@@ -238,7 +241,7 @@ user created with the credentials from options "username" and "password".`,
 			panic(err)
 		}
 
-		handler, err := fbhttp.NewHandler(imageService, fileCache, uploadCache, st.Storage, server, assetsFs)
+		handler, err := fbhttp.NewHandler(imageService, fileCache, uploadCache, st.Storage, server, assetsFs, newProber(v, fileCache))
 		if err != nil {
 			return err
 		}
@@ -280,6 +283,22 @@ user created with the credentials from options "username" and "password".`,
 
 		return nil
 	}, storeOptions{allowsNoDatabase: true}),
+}
+
+// newProber finds ffprobe for the audio and video details, and logs whether
+// it did. It returns nil when they are turned off.
+func newProber(v *viper.Viper, cache diskcache.Interface) *details.Prober {
+	if v.GetBool("disableMediaInfo") {
+		log.Println("Audio and video details are disabled")
+		return nil
+	}
+	prober, err := details.NewProber(context.Background(), v.GetString("ffprobe"), cache)
+	if err != nil {
+		log.Printf("Audio and video details are unavailable: ffprobe: %v", err)
+	} else {
+		log.Println("Audio and video details use", prober.Path())
+	}
+	return prober
 }
 
 func getServerSettings(v *viper.Viper, st *storage.Storage) (*settings.Server, error) {

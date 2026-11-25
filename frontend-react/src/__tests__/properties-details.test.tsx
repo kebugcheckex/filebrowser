@@ -90,14 +90,14 @@ afterEach(() => {
   useAuthStore.getState().clearUser();
 });
 
-function signIn(download = true) {
+function signIn(download = true, admin = false) {
   useAuthStore.setState({
     jwt: "token",
     user: {
       id: 1,
       username: "alice",
       locale: "en",
-      perm: { ...testPermissions, download },
+      perm: { ...testPermissions, download, admin },
     } as IUser,
   });
 }
@@ -131,6 +131,12 @@ function open(file: ResourceBase) {
 const property = (dialog: HTMLElement, label: string) =>
   within(dialog).queryByText(label, { selector: "dt" })?.nextElementSibling
     ?.textContent ?? null;
+
+/** The values of a label that every stream has. */
+const values = (dialog: HTMLElement, label: string) =>
+  within(dialog)
+    .queryAllByText(label, { selector: "dt" })
+    .map((dt) => dt.nextElementSibling?.textContent ?? null);
 
 async function openDetails(dialog: HTMLElement) {
   fireEvent.click(await within(dialog).findByRole("tab", { name: "Details" }));
@@ -279,6 +285,116 @@ describe("the Details tab", () => {
     const dialog = await open(item("photo.jpg", "image"));
     expect(within(dialog).queryByRole("tab")).toBeNull();
     expect(requests.some((url) => url.startsWith("/api/details"))).toBe(false);
+  });
+});
+
+describe("the Details tab of audio and video", () => {
+  it("shows what ffprobe read from a video", async () => {
+    signIn();
+    details("/clip.mp4", {
+      media: {
+        duration: 3725.4,
+        container: "mov,mp4,m4a,3gp,3g2,mj2",
+        bitRate: 12_345_678,
+        chapters: 2,
+        tags: { title: "Holiday", artist: "Alice" },
+        streams: [
+          {
+            kind: "video",
+            codec: "h264",
+            profile: "High",
+            width: 1920,
+            height: 1080,
+            frameRate: "30000/1001",
+            pixelFormat: "yuv420p",
+          },
+          {
+            kind: "audio",
+            codec: "aac",
+            profile: "LC",
+            channels: 2,
+            channelLayout: "stereo",
+            sampleRate: 48000,
+            bitRate: 128_000,
+            language: "eng",
+          },
+          { kind: "audio", codec: "opus", channels: 6, sampleRate: 44100 },
+          { kind: "data" },
+        ],
+      },
+    });
+    const panel = await openDetails(await open(item("clip.mp4", "video")));
+
+    expect(await within(panel).findByText("Media")).toBeTruthy();
+    expect(property(panel, "Duration")).toBe("1:02:05");
+    expect(property(panel, "Container")).toBe("MP4 / QuickTime");
+    expect(property(panel, "Chapters")).toBe("2");
+    expect(property(panel, "Title")).toBe("Holiday");
+    expect(property(panel, "Artist")).toBe("Alice");
+    expect(within(panel).getByText("Video")).toBeTruthy();
+    expect(values(panel, "Codec")).toEqual(["H264 (High)", "AAC (LC)", "OPUS"]);
+    expect(property(panel, "Dimensions")).toBe("1,920 × 1,080 pixels");
+    expect(property(panel, "Frame rate")).toBe("29.97 fps");
+    expect(property(panel, "Pixel format")).toBe("yuv420p");
+    expect(within(panel).getByText("Audio 1")).toBeTruthy();
+    expect(within(panel).getByText("Audio 2")).toBeTruthy();
+    expect(values(panel, "Channels")).toEqual(["stereo", "6 channels"]);
+    expect(values(panel, "Sample rate")).toEqual(["48 kHz", "44.1 kHz"]);
+    expect(values(panel, "Bit rate")).toEqual(["12.3 Mb/s", "128 kb/s"]);
+    expect(property(panel, "Language")).toBe("English");
+    // A data stream, such as a timecode, is left out.
+    expect(within(panel).queryByText("Data")).toBeNull();
+  });
+
+  it("labels the cover art of a song", async () => {
+    signIn();
+    details("/song.mp3", {
+      media: {
+        duration: 62,
+        container: "mp3",
+        streams: [
+          { kind: "audio", codec: "mp3", channels: 1, sampleRate: 44100 },
+          {
+            kind: "video",
+            codec: "mjpeg",
+            width: 500,
+            height: 500,
+            frameRate: "90000/1",
+            cover: true,
+          },
+        ],
+      },
+    });
+    const panel = await openDetails(await open(item("song.mp3", "audio")));
+    expect(await within(panel).findByText("Cover art")).toBeTruthy();
+    expect(within(panel).queryByText("Video")).toBeNull();
+    expect(within(panel).queryByText("Tags")).toBeNull();
+    expect(property(panel, "Duration")).toBe("1:02");
+    expect(property(panel, "Container")).toBe("MP3");
+    expect(property(panel, "Channels")).toBe("1 channel");
+    expect(property(panel, "Sample rate")).toBe("44.1 kHz");
+    expect(property(panel, "Frame rate")).toBeNull();
+  });
+
+  it("tells an admin that ffprobe is missing", async () => {
+    signIn(true, true);
+    details("/clip.mp4", { unavailable: ["media"] });
+    const panel = await openDetails(await open(item("clip.mp4", "video")));
+    expect(
+      await within(panel).findByText(/Install ffprobe on the server/)
+    ).toBeTruthy();
+  });
+
+  it("does not tell another user that ffprobe is missing", async () => {
+    signIn();
+    details("/clip.mp4", { unavailable: ["media"] });
+    const dialog = await open(item("clip.mp4", "video"));
+    await vi.waitFor(() => expect(requests).toContain("/api/details/clip.mp4"));
+    expect(
+      await within(dialog).findByRole("tab", { name: "Checksums" })
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole("tab", { name: "Details" })).toBeNull();
+    expect(within(dialog).queryByText(/ffprobe/)).toBeNull();
   });
 });
 

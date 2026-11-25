@@ -73,6 +73,7 @@ export default function PropertiesDialog({
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down("sm"));
   const user = useAuthStore((state) => state.user);
+  const admin = user?.perm.admin === true;
   const canDownload = user?.perm.download === true;
   const dateFormat = user?.dateFormat === true;
   const titleId = useId();
@@ -147,7 +148,10 @@ export default function PropertiesDialog({
       isZip(single, stat?.mime) ||
       (details !== undefined &&
         details !== null &&
-        Object.keys(details).length > 0));
+        Object.keys(details).some(
+          // What the server cannot compute concerns only an admin.
+          (key) => key !== "unavailable" || admin
+        )));
   const tabs: TabId[] =
     single !== undefined && !single.isDir && canDownload
       ? hasDetails
