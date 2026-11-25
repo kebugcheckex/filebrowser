@@ -276,11 +276,11 @@ func TestPropertiesSymlinks(t *testing.T) {
 		}
 	})
 
-	t.Run("to a hidden item", func(t *testing.T) {
+	t.Run("to a hidden item, hidden like it", func(t *testing.T) {
 		st := propertiesStorage(t, scope, perm, false, key)
-		code, body, resp := getProperties(t, st, perm, key, "/toHidden")
-		if code != http.StatusOK || resp.Symlink == nil {
-			t.Fatalf("status %d: %s", code, body)
+		code, body, _ := getProperties(t, st, perm, key, "/toHidden")
+		if code != http.StatusNotFound {
+			t.Fatalf("want 404, got %d: %s", code, body)
 		}
 		noLeak(t, body)
 	})

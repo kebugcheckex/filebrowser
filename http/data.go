@@ -5,8 +5,12 @@ import (
 	"net/http"
 	gopath "path"
 	"strconv"
+	"sync"
 
+	"github.com/spf13/afero"
 	"github.com/tomasen/realip"
+
+	"github.com/filebrowser/filebrowser/v2/files"
 
 	"github.com/filebrowser/filebrowser/v2/rules"
 	"github.com/filebrowser/filebrowser/v2/runner"
@@ -31,9 +35,18 @@ type data struct {
 	// original scope — are still matched against the real path instead of the
 	// rebased one. Empty for regular requests.
 	checkerPrefix string
+
+	// scopeFs is the user's filesystem before a public share rebased it,
+	// whose root the rule paths are relative to. Nil when not rebased.
+	scopeFs afero.Fs
+
+	resolverOnce sync.Once
+	resolver     *files.Resolver
 }
 
-// Check implements rules.Checker.
+// Check implements rules.Checker. The rules are matched against the path
+// asked for and, when they can hide something, against the path it really
+// reaches through symbolic links: a link to a hidden file must not serve it.
 func (d *data) Check(path string) bool {
 	// When the filesystem has been rebased (e.g. a public share rooted at a
 	// subdirectory), the incoming path is relative to that root. Resolve it
@@ -42,7 +55,36 @@ func (d *data) Check(path string) bool {
 	if d.checkerPrefix != "" {
 		path = gopath.Join(d.checkerPrefix, path)
 	}
+	if !d.allowed(path) {
+		return false
+	}
+	if !d.canHide() {
+		return true
+	}
 
+	d.resolverOnce.Do(func() {
+		fs := d.scopeFs
+		if fs == nil {
+			fs = d.user.Fs
+		}
+		d.resolver = files.NewResolver(fs)
+	})
+	if d.resolver == nil {
+		return true
+	}
+	real, inside, err := d.resolver.Resolve(path)
+	if err != nil {
+		// Where the path leads cannot be told, so neither can whether a
+		// rule hides it.
+		return false
+	}
+	// Outside the scope, which only --followExternalSymlinks allows, no
+	// rule applies.
+	return !inside || d.allowed(real)
+}
+
+// allowed matches path, relative to the user's scope, against the rules.
+func (d *data) allowed(path string) bool {
 	if d.user.HideDotfiles && rules.MatchHidden(path) {
 		return false
 	}
@@ -61,6 +103,22 @@ func (d *data) Check(path string) bool {
 	}
 
 	return allow
+}
+
+// canHide reports whether any rule can hide a path. Without one, links need
+// not be followed.
+func (d *data) canHide() bool {
+	if d.user.HideDotfiles {
+		return true
+	}
+	for _, list := range [][]rules.Rule{d.settings.Rules, d.user.Rules} {
+		for _, rule := range list {
+			if !rule.Allow {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func handle(fn handleFunc, prefix string, store *storage.Storage, server *settings.Server) http.Handler {

@@ -95,12 +95,11 @@ func TestDetailsRefusals(t *testing.T) {
 		path string
 		want int
 	}{
-		// Hidden by a rule. A link to it (/toHidden) is matched by its own
-		// path, as /api/raw matches it, so it is not tested here.
-		{"/docs/private.txt", http.StatusNotFound},
-		{"/escape", http.StatusForbidden},      // leaves the scope
-		{"/docs/escape", http.StatusForbidden}, // leaves it by a relative link
-		{"/broken", http.StatusNotFound},       // points nowhere
+		{"/docs/private.txt", http.StatusNotFound}, // hidden by a rule
+		{"/toHidden", http.StatusNotFound},         // a link to it
+		{"/escape", http.StatusForbidden},          // leaves the scope
+		{"/docs/escape", http.StatusForbidden},     // leaves it by a relative link
+		{"/broken", http.StatusNotFound},           // points nowhere
 		{"/missing.txt", http.StatusNotFound},
 		{"/docs/", http.StatusBadRequest}, // a folder
 		{"/", http.StatusBadRequest},

@@ -1,11 +1,8 @@
 package files
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/spf13/afero"
@@ -98,62 +95,11 @@ func (s *ScopedFs) within(p string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-
-	target := afero.FullBaseFsPath(s.base, p)
-	resolved, err := filepath.EvalSymlinks(target)
-	// When target does not resolve, work out where the operation would actually
-	// land. A non-existent regular path resolves to the file that would be
-	// created inside its containing directory, so walk up to the nearest
-	// existing ancestor and validate that. But when target itself is a dangling
-	// symlink, follow it one level instead: validating its lexical parent would
-	// wrongly accept a link pointing outside the scope, letting a write follow
-	// the link and create the file out of bounds.
-	for hops := 0; errors.Is(err, fs.ErrNotExist); {
-		if fi, lerr := os.Lstat(target); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
-			hops++
-			if hops > maxSymlinkHops {
-				return false, os.ErrPermission
-			}
-			dest, rerr := os.Readlink(target)
-			if rerr != nil {
-				return false, rerr
-			}
-			if !filepath.IsAbs(dest) {
-				// Resolve the link relative to the directory that really contains
-				// it, not its lexical parent: a symlinked ancestor could otherwise
-				// shift the computed target back into scope while the real write
-				// lands outside it. The parent is guaranteed to resolve here
-				// because os.Lstat above already traversed it.
-				base, berr := filepath.EvalSymlinks(filepath.Dir(target))
-				if berr != nil {
-					return false, berr
-				}
-				dest = filepath.Join(base, dest)
-			}
-			target = filepath.Clean(dest)
-		} else {
-			parent := filepath.Dir(target)
-			if parent == target {
-				break
-			}
-			target = parent
-		}
-		resolved, err = filepath.EvalSymlinks(target)
-	}
+	reached, err := land(afero.FullBaseFsPath(s.base, p))
 	if err != nil {
 		return false, err
 	}
-
-	// Compare against root with a trailing separator so a sibling like
-	// "/srvother" is not treated as being inside "/srv". When root is itself the
-	// filesystem boundary (e.g. "/"), it already ends in a separator, so avoid
-	// producing "//" — which no path would match — and accept any path under it.
-	prefix := root
-	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
-		prefix += string(filepath.Separator)
-	}
-
-	return resolved == root || strings.HasPrefix(resolved, prefix), nil
+	return under(reached, root), nil
 }
 
 func (s *ScopedFs) Create(name string) (afero.File, error) {

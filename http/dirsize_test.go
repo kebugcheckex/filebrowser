@@ -66,13 +66,13 @@ func TestDirSizeCountsWhatTheListingShows(t *testing.T) {
 	}
 	last := lastDirSize(t, body, lines)
 	// docs and docs/sub; notes.txt and docs/a.txt, and the links that stay
-	// in the scope, each counted as itself: docs/subLink, link.txt,
-	// toHidden, and broken. The links that leave the scope and the file
-	// hidden by a rule are left out.
+	// in the scope, each counted as itself: docs/subLink, link.txt, and
+	// broken. The links that leave the scope, the file hidden by a rule,
+	// and toHidden, the link to it, are left out.
 	wantSize := int64(len("hello") + len("a") +
-		len("sub") + len("notes.txt") + len(filepath.Join("docs", "private.txt")) + len("missing.txt"))
-	if last.Dirs != 2 || last.Files != 6 || last.Size != wantSize || last.Errors != 0 || last.TimedOut {
-		t.Errorf("got %+v, want 2 folders, 6 files, %d bytes", last, wantSize)
+		len("sub") + len("notes.txt") + len("missing.txt"))
+	if last.Dirs != 2 || last.Files != 5 || last.Size != wantSize || last.Errors != 0 || last.TimedOut {
+		t.Errorf("got %+v, want 2 folders, 5 files, %d bytes", last, wantSize)
 	}
 	if last.SizeOnDisk == nil || *last.SizeOnDisk <= 0 {
 		t.Errorf("missing size on disk: %s", body)
@@ -103,8 +103,8 @@ func TestDirSizeCountsEscapingLinksOnlyWhenFollowed(t *testing.T) {
 	}
 	// The three links that leave the scope are now listed, so counted, but
 	// still as themselves: the secret's content is not added.
-	if last := lastDirSize(t, body, lines); last.Files != 9 || last.Dirs != 2 {
-		t.Errorf("got %+v, want 9 files and 2 folders", last)
+	if last := lastDirSize(t, body, lines); last.Files != 8 || last.Dirs != 2 {
+		t.Errorf("got %+v, want 8 files and 2 folders", last)
 	}
 }
 
