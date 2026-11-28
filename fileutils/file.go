@@ -1,6 +1,7 @@
 package fileutils
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -11,22 +12,61 @@ import (
 )
 
 // MoveFile moves file from src to dst.
-// By default the rename filesystem system call is used. If src and dst point to different volumes
-// the file copy is used as a fallback
+//
+// It renames src when it can. It falls back to copying src and then removing
+// it only when the rename cannot work: src and dst are on different volumes,
+// or both are folders and dst is not empty, which merges src into dst as a
+// copy with override would. Any other rename error, such as a permission
+// error or a folder onto a file, is returned as it is.
+//
+// If the copy fails, src is left in place. A dst that did not exist before is
+// removed with everything copied into it so far; one that did exist is left
+// alone, so a failed move never deletes data that was there before.
 func MoveFile(afs afero.Fs, src, dst string, fileMode, dirMode fs.FileMode) error {
-	if afs.Rename(src, dst) == nil {
+	renameErr := afs.Rename(src, dst)
+	if renameErr == nil {
 		return nil
 	}
-	// fallback
-	err := Copy(afs, src, dst, fileMode, dirMode)
-	if err != nil {
-		_ = afs.Remove(dst)
+	if !isCrossDevice(renameErr) && !isFolderMerge(afs, src, dst) {
+		return renameErr
+	}
+
+	_, _, statErr := lstat(afs, dst)
+	created := errors.Is(statErr, fs.ErrNotExist)
+
+	if err := Copy(afs, src, dst, fileMode, dirMode); err != nil {
+		if created {
+			_ = afs.RemoveAll(dst)
+		}
 		return err
 	}
-	if err := afs.RemoveAll(src); err != nil {
-		return err
+	return afs.RemoveAll(src)
+}
+
+// isFolderMerge reports whether src and dst are two different folders that
+// both exist, which a rename refuses to replace when dst is not empty.
+func isFolderMerge(afs afero.Fs, src, dst string) bool {
+	srcInfo, err := afs.Stat(src)
+	if err != nil || !srcInfo.IsDir() {
+		return false
 	}
-	return nil
+	dstInfo, err := afs.Stat(dst)
+	if err != nil || !dstInfo.IsDir() {
+		return false
+	}
+	// A rename that only changes the case of a name on a case-insensitive
+	// volume names the same folder twice. Copying it into itself would never
+	// end.
+	return !os.SameFile(srcInfo, dstInfo)
+}
+
+// lstat stats name without following a symbolic link when afs can.
+func lstat(afs afero.Fs, name string) (os.FileInfo, bool, error) {
+	if lstater, ok := afs.(afero.Lstater); ok {
+		return lstater.LstatIfPossible(name)
+	}
+	info, err := afs.Stat(name)
+	return info, false, err
 }
 
 // CopyFile copies a file from source to dest and returns
