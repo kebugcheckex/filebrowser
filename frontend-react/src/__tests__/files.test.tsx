@@ -846,6 +846,43 @@ describe("file actions", () => {
     );
   });
 
+  it("shows the progress of a move that takes a while", async () => {
+    loggedIn();
+    // The server holds each move until the test releases it.
+    const held: (() => void)[] = [];
+    serve(
+      (_url, init) =>
+        init.method === "PATCH"
+          ? new Promise<Response>((resolve) =>
+              held.push(() => resolve(new Response("", { status: 200 })))
+            )
+          : undefined,
+      dir("/", root),
+      dir("/docs/")
+    );
+    await boot("/fb/files/");
+
+    fireEvent.click(await screen.findByText("report.pdf"), { detail: 1 });
+    fireEvent.click(screen.getByText("notes.txt"), {
+      detail: 1,
+      ctrlKey: true,
+    });
+    fireEvent.dragStart(row("report.pdf"), rowDrag());
+    fireEvent.drop(row("docs"), rowDrag());
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain("Moving 2 items");
+    expect(status.textContent).toContain("0 of 2 done");
+    expect(held).toHaveLength(2);
+
+    held[0]();
+    await vi.waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain("1 of 2 done")
+    );
+    held[1]();
+    await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
   it("creates a folder and selects it", async () => {
     loggedIn();
     FakeXHR.install(200);

@@ -80,6 +80,13 @@
     "remaining": "{time} remaining",
     "dropHere": "Drop files to upload them here"
   },
+  "transfer": {
+    "moving_one": "Moving {n} item",
+    "moving_other": "Moving {n} items",
+    "copying_one": "Copying {n} item",
+    "copying_other": "Copying {n} items",
+    "done": "{done} of {total} done"
+  },
   "errors": {
     "forbidden": "You don't have permissions to access this.",
     "internal": "Something really went wrong.",

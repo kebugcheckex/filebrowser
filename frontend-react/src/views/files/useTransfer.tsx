@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { files as api } from "@/api";
 import type { MoveCopyItem } from "@/api/files";
 import ConflictDialog from "@/components/files/ConflictDialog";
+import { trackTransfer } from "@/stores/transfer";
 import { checkConflict, resolveTransfer } from "@/utils/upload";
 
 /** An item to copy or move, with what the conflict check compares. */
@@ -24,7 +25,9 @@ interface Pending {
  * paste in FileListing.vue and the drop in ListingItem.vue each do.
  *
  * run resolves to the items it sent, with the choices applied, or to null if
- * the user canceled. It rejects with the first request that failed.
+ * the user canceled. Once every request has finished, it rejects with the
+ * first one that failed. A transfer that takes a while shows its progress in
+ * the TransferPanel.
  */
 export function useTransfer() {
   const [pending, setPending] = useState<Pending | null>(null);
@@ -53,7 +56,9 @@ export function useTransfer() {
         items = resolveTransfer(items, result);
       }
       if (items.length > 0) {
-        await (action === "copy" ? api.copy(items) : api.move(items));
+        // One request per item, so the progress can count them.
+        const send = action === "copy" ? api.copy : api.move;
+        await trackTransfer(action, items, (item) => send([item]));
       }
       return items;
     } finally {

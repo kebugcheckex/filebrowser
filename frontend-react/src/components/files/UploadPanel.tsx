@@ -24,7 +24,8 @@ const percent = (sent: number, total: number) =>
 
 /**
  * The progress of the uploads, like UploadFiles.vue: shown while any are
- * left, in the corner of every page, so the user can keep browsing.
+ * left, in the corner of every page (see Layout), so the user can keep
+ * browsing.
  */
 export default function UploadPanel() {
   const { t } = useTranslation();
@@ -46,14 +47,7 @@ export default function UploadPanel() {
       elevation={6}
       role="region"
       aria-label={t("prompts.upload")}
-      sx={{
-        position: "fixed",
-        right: 16,
-        bottom: 16,
-        width: { xs: "calc(100% - 32px)", sm: 380 },
-        zIndex: (theme) => theme.zIndex.snackbar - 1,
-        overflow: "hidden",
-      }}
+      sx={{ width: { xs: "calc(100vw - 32px)", sm: 380 }, overflow: "hidden" }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, pl: 2, pr: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0, py: 1 }}>
