@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router";
 import SettingsDialog from "@/components/SettingsDialog";
+import { useHeaderHeight } from "@/components/stickyOffsets";
 import { useAuthStore } from "@/stores/auth";
 import { logout } from "@/utils/auth";
 import {
@@ -29,9 +30,10 @@ export default function HeaderBar() {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const headerRef = useHeaderHeight<HTMLElement>();
 
   return (
-    <AppBar position="sticky">
+    <AppBar position="sticky" ref={headerRef}>
       <Toolbar sx={{ gap: 1.5 }}>
         <Box
           component="img"

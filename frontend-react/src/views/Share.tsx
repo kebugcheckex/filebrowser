@@ -22,6 +22,7 @@ import FilesLoading from "@/components/files/FilesLoading";
 import FilesToolbar, {
   ActionSlotProvider,
 } from "@/components/files/FilesToolbar";
+import { belowToolbar } from "@/components/stickyOffsets";
 import { showError } from "@/stores/notifications";
 import { name } from "@/utils/constants";
 import { copyLink } from "@/utils/copyLink";
@@ -204,14 +205,14 @@ function ShareContent({ req, access }: { req: Resource; access: ShareAccess }) {
             width: { md: 320 },
             flexShrink: 0,
             position: { md: "sticky" },
-            top: { md: 80 },
+            top: { md: `calc(${belowToolbar} + 16px)` },
           }}
         >
           <ShareInfo req={req} access={access} selected={single} />
         </Box>
         <Paper
           variant="outlined"
-          sx={{ flex: 1, minWidth: 0, overflow: "hidden" }}
+          sx={{ flex: 1, minWidth: 0, overflow: "clip" }}
         >
           <ShareListing req={req} selected={selected} onSelect={setSelected} />
         </Paper>
@@ -250,7 +251,7 @@ function SharedFile({ req, access }: { req: Resource; access: ShareAccess }) {
           flexShrink: 0,
           order: { xs: 1, md: 0 },
           position: { md: "sticky" },
-          top: { md: 80 },
+          top: { md: `calc(${belowToolbar} + 16px)` },
         }}
       >
         <ShareInfo req={req} access={access} />

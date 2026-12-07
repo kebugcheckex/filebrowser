@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import FileIcon from "@/components/files/FileIcon";
 import { fullTime, humanSize, humanTime } from "@/components/files/format";
+import { belowToolbar } from "@/components/stickyOffsets";
 import { usePreferencesStore } from "@/stores/preferences";
 import { clickOpens, clickSelection } from "@/views/files/selection";
 
@@ -109,9 +110,11 @@ export default function ShareListing({
 
   return (
     <>
-      <Table size="small" aria-label={t("files.files")}>
+      <Table stickyHeader size="small" aria-label={t("files.files")}>
         <TableHead>
-          <TableRow sx={{ "& th": { whiteSpace: "nowrap" } }}>
+          <TableRow
+            sx={{ "& th": { whiteSpace: "nowrap", top: belowToolbar } }}
+          >
             {checkboxes && (
               <TableCell padding="checkbox">
                 <Checkbox

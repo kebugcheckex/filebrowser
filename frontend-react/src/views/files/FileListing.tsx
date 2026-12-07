@@ -52,6 +52,7 @@ import ShareDialog from "@/components/files/ShareDialog";
 import Thumbnail from "@/components/files/Thumbnail";
 import UploadButton from "@/components/files/UploadButton";
 import { fullTime, humanSize, humanTime } from "@/components/files/format";
+import { belowToolbar } from "@/components/stickyOffsets";
 import { useAuthStore } from "@/stores/auth";
 import { useClipboardStore } from "@/stores/clipboard";
 import { usePreferencesStore } from "@/stores/preferences";
@@ -853,9 +854,9 @@ export default function FileListing({
   const modifiedTitle = t("files.sortByLastModified");
 
   const list = (
-    <Table size="small" aria-label={t("files.files")}>
+    <Table stickyHeader size="small" aria-label={t("files.files")}>
       <TableHead>
-        <TableRow sx={{ "& th": { whiteSpace: "nowrap" } }}>
+        <TableRow sx={{ "& th": { whiteSpace: "nowrap", top: belowToolbar } }}>
           {checkboxes && <TableCell padding="checkbox">{selectAll}</TableCell>}
           <TableCell sortDirection={sortCell("name")}>
             {sortLabel("name", t("files.name"), nameTitle)}
@@ -968,6 +969,10 @@ export default function FileListing({
           py: 0.5,
           borderBottom: 1,
           borderColor: "divider",
+          position: "sticky",
+          top: belowToolbar,
+          zIndex: 2,
+          bgcolor: "background.default",
         }}
       >
         {checkboxes && selectAll}
