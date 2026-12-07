@@ -177,3 +177,34 @@ export async function loadText(
     omitted: Math.max(0, resource.size - head.length - tail.length),
   };
 }
+
+/** The content is not valid UTF-8, so saving it would change its bytes. */
+export class NotUtf8Error extends Error {
+  constructor() {
+    super("not UTF-8");
+    this.name = "NotUtf8Error";
+  }
+}
+
+/**
+ * Loads a file to edit: its current bytes from the inline URL, not the
+ * `content` of the resource, which the server's JSON encoding turned invalid
+ * UTF-8 into replacement characters in (a Latin-1 file it serves as
+ * `text/plain`), and which may be older than the file. Saving writes the
+ * text back as UTF-8, so the file has to be UTF-8 already for that to keep
+ * every byte; a byte order mark stays in the text and is written back too.
+ */
+export async function loadEditableText(
+  file: ViewerFile,
+  signal?: AbortSignal
+): Promise<string> {
+  const res = await fetchContent(file.inlineURL, { signal, cache: "no-store" });
+  const bytes = await readBytes(res, Infinity, true);
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes
+    );
+  } catch {
+    throw new NotUtf8Error();
+  }
+}

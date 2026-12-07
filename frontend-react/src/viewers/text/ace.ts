@@ -1,4 +1,4 @@
-import ace from "ace-builds";
+import ace, { type Ace } from "ace-builds";
 import { getModeForPath } from "ace-builds/src-noconflict/ext-modelist";
 import { themesByName } from "ace-builds/src-noconflict/ext-themelist";
 
@@ -126,29 +126,27 @@ export interface ReadOnlyEditor {
   destroy(): void;
 }
 
-/**
- * A read-only Ace editor in `element`. Rows from `blankFrom` on get no line
- * number, for the part of a file after the bytes that were left out.
- */
-export function createEditor(
+interface EditorOptions {
+  text: string;
+  mode: string;
+  theme: string;
+  wrap: boolean;
+}
+
+/** Ace in `element` with the options the viewer and the editor share. */
+function makeEditor(
   element: HTMLElement,
-  options: {
-    text: string;
-    mode: string;
-    theme: string;
-    wrap: boolean;
-    blankFrom?: number;
-  }
-): ReadOnlyEditor {
+  options: EditorOptions & { readOnly: boolean }
+): Ace.Editor {
   const editor = ace.edit(element, {
     value: options.text,
     mode: options.mode,
     theme: options.theme,
     wrap: options.wrap,
-    readOnly: true,
+    readOnly: options.readOnly,
     useWorker: false,
     showPrintMargin: false,
-    highlightActiveLine: false,
+    highlightActiveLine: !options.readOnly,
     fontSize: 14,
     // The stage changes size with the window and the toolbar above.
     useResizeObserver: true,
@@ -156,6 +154,18 @@ export function createEditor(
   for (const command of unbundledCommands) {
     editor.commands.removeCommand(command);
   }
+  return editor;
+}
+
+/**
+ * A read-only Ace editor in `element`. Rows from `blankFrom` on get no line
+ * number, for the part of a file after the bytes that were left out.
+ */
+export function createEditor(
+  element: HTMLElement,
+  options: EditorOptions & { blankFrom?: number }
+): ReadOnlyEditor {
+  const editor = makeEditor(element, { ...options, readOnly: true });
   const { blankFrom } = options;
   if (blankFrom !== undefined) {
     editor.session.gutterRenderer = {
@@ -172,5 +182,50 @@ export function createEditor(
     setWrap: (wrap) => editor.setOption("wrap", wrap),
     setTheme: (theme) => editor.setTheme(theme),
     destroy: () => editor.destroy(),
+  };
+}
+
+export interface WritableEditor extends ReadOnlyEditor {
+  getValue(): string;
+  /** A mark for the text as it is now, which markClean takes. */
+  getRevision(): number;
+  /** Takes the text at `revision` as the saved one. */
+  markClean(revision: number): void;
+  focus(): void;
+}
+
+/**
+ * An Ace editor in `element` for changing a file. `onDirty` hears whether the
+ * text differs from the saved one, after every change; undoing back to the
+ * saved text makes it clean again. Ctrl+S or Cmd+S in it calls `onSave`.
+ */
+export function createWritableEditor(
+  element: HTMLElement,
+  options: EditorOptions & {
+    onDirty: (dirty: boolean) => void;
+    onSave: () => void;
+  }
+): WritableEditor {
+  const editor = makeEditor(element, { ...options, readOnly: false });
+  const undo = editor.session.getUndoManager();
+  undo.markClean();
+  // "input" comes after the undo manager has the change, unlike "change".
+  editor.on("input", () => options.onDirty(!undo.isClean()));
+  editor.commands.addCommand({
+    name: "save",
+    bindKey: { win: "Ctrl-S", mac: "Command-S" },
+    exec: () => options.onSave(),
+  });
+  return {
+    setWrap: (wrap) => editor.setOption("wrap", wrap),
+    setTheme: (theme) => editor.setTheme(theme),
+    destroy: () => editor.destroy(),
+    getValue: () => editor.getValue(),
+    getRevision: () => undo.getRevision(),
+    markClean: (revision) => {
+      undo.markClean(revision);
+      options.onDirty(!undo.isClean());
+    },
+    focus: () => editor.focus(),
   };
 }

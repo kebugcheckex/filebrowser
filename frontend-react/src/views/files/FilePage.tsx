@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type TouchEvent,
+} from "react";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
@@ -7,6 +15,7 @@ import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import CloseIcon from "@mui/icons-material/Close";
 import DeleteIcon from "@mui/icons-material/Delete";
 import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
+import EditIcon from "@mui/icons-material/Edit";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import ShareIcon from "@mui/icons-material/Share";
@@ -15,6 +24,7 @@ import { useLocation, useNavigate } from "react-router";
 import { files as api } from "@/api";
 import { StatusError } from "@/api/utils";
 import DeleteDialog from "@/components/files/DeleteDialog";
+import FilesLoading from "@/components/files/FilesLoading";
 import PropertiesDialog from "@/components/files/properties/PropertiesDialog";
 import RenameDialog from "@/components/files/RenameDialog";
 import ShareDialog from "@/components/files/ShareDialog";
@@ -25,12 +35,19 @@ import { findCover } from "@/viewers/cover";
 import FileViewer from "@/viewers/FileViewer";
 import { findViewer } from "@/viewers/select";
 import { userFile } from "@/viewers/sources";
+import { SERVER_TEXT_LIMIT } from "@/viewers/text/load";
 import type { Siblings } from "@/viewers/types";
 import { useFillHeight } from "@/viewers/useFillHeight";
 import { adjacentFiles } from "@/views/files/adjacent";
 import { isForSomethingElse, isPlainKey } from "@/views/files/keys";
 import ListingActions, { type Action } from "@/views/files/ListingActions";
-import { openFolder } from "@/views/files/navigation";
+import { openFolder, reloadListing } from "@/views/files/navigation";
+
+// Ace in a writable editor, loaded when a file is edited.
+const FileEditor = lazy(() => import("@/views/files/FileEditor"));
+
+/** The viewers of files that are text, which the editor can open. */
+const TEXT_VIEWERS = new Set(["text", "markdown", "html"]);
 
 type Prompt = "rename" | "delete" | "share" | "info";
 
@@ -50,6 +67,8 @@ const SWIPE_DISTANCE = 50;
  * picks for it, the file actions in the toolbar, and previous and next
  * through the files of its folder with the arrow keys, the buttons on the
  * sides or a swipe. Escape goes back to the folder with the file selected.
+ * A text file the user may change has Edit, which puts it in the editor in
+ * place of the viewer, without previous and next until it is closed.
  */
 export default function FilePage({
   req,
@@ -71,6 +90,7 @@ export default function FilePage({
   const dateFormat = user?.dateFormat === true;
   const parent = removeLastDir(req.url) + "/";
   const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const [editing, setEditing] = useState(false);
   const [slideshow, setSlideshow] = useState(
     () => (location.state as FileLocationState | null)?.slideshow === true
   );
@@ -95,6 +115,13 @@ export default function FilePage({
   const { previous, next } = adjacentFiles(folder, req.name);
   const canView = perm?.download === true;
   const viewer = canView ? findViewer(req) : null;
+  // What the text viewer shows whole, which the server reads into `content`
+  // up to the same limit. The editor checks that it is UTF-8 text.
+  const editable =
+    perm?.modify === true &&
+    viewer !== null &&
+    TEXT_VIEWERS.has(viewer.id) &&
+    req.size <= SERVER_TEXT_LIMIT;
 
   const go = (item: ResourceItem | null) => {
     if (item === null) return;
@@ -185,6 +212,7 @@ export default function FilePage({
 
   const onShortcut = (event: globalThis.KeyboardEvent) => {
     if (
+      editing ||
       prompt !== null ||
       event.defaultPrevented ||
       !isPlainKey(event) ||
@@ -224,7 +252,8 @@ export default function FilePage({
   }, []);
 
   const onTouchStart = (event: TouchEvent) => {
-    const point = event.touches.length === 1 ? event.touches[0] : undefined;
+    const point =
+      !editing && event.touches.length === 1 ? event.touches[0] : undefined;
     touch.current =
       point === undefined ? null : { x: point.clientX, y: point.clientY };
   };
@@ -242,6 +271,14 @@ export default function FilePage({
   };
 
   const actions: Action[] = [];
+  if (editable) {
+    actions.push({
+      id: "edit",
+      label: t("buttons.edit"),
+      icon: <EditIcon />,
+      run: () => setEditing(true),
+    });
+  }
   if (perm?.share && perm.download) {
     actions.push({
       id: "share",
@@ -310,16 +347,19 @@ export default function FilePage({
 
   return (
     <>
-      <ListingActions
-        actions={actions}
-        pinned={
-          <Tooltip title={t("buttons.close")}>
-            <IconButton aria-label={t("buttons.close")} onClick={close}>
-              <CloseIcon />
-            </IconButton>
-          </Tooltip>
-        }
-      />
+      {/* The editor puts its own actions in the toolbar. */}
+      {!editing && (
+        <ListingActions
+          actions={actions}
+          pinned={
+            <Tooltip title={t("buttons.close")}>
+              <IconButton aria-label={t("buttons.close")} onClick={close}>
+                <CloseIcon />
+              </IconButton>
+            </Tooltip>
+          }
+        />
+      )}
       <Box
         ref={stageRef}
         onTouchStart={onTouchStart}
@@ -330,19 +370,36 @@ export default function FilePage({
           height: stageHeight,
         }}
       >
-        {side(t("buttons.previous"), previous, <ChevronLeftIcon />, {
-          left: 8,
-        })}
-        <FileViewer
-          key={req.url}
-          file={userFile(req)}
-          canView={canView}
-          siblings={siblings}
-          cover={cover}
-          onDownload={download}
-          dateFormat={dateFormat}
-        />
-        {side(t("buttons.next"), next, <ChevronRightIcon />, { right: 8 })}
+        {editing ? (
+          <Suspense fallback={<FilesLoading />}>
+            <FileEditor
+              file={userFile(req)}
+              url={req.url}
+              onClose={() => setEditing(false)}
+              // A new resource, with the content as saved, for the viewer.
+              onSaved={() => reloadListing(navigate, location)}
+            />
+          </Suspense>
+        ) : (
+          <>
+            {side(t("buttons.previous"), previous, <ChevronLeftIcon />, {
+              left: 8,
+            })}
+            <FileViewer
+              // A saved file loads again, as its viewer keeps what it loaded.
+              key={`${req.url}\n${req.modified}\n${req.size}`}
+              file={userFile(req)}
+              canView={canView}
+              siblings={siblings}
+              cover={cover}
+              onDownload={download}
+              dateFormat={dateFormat}
+            />
+            {side(t("buttons.next"), next, <ChevronRightIcon />, {
+              right: 8,
+            })}
+          </>
+        )}
       </Box>
       {prompt === "rename" && (
         <RenameDialog

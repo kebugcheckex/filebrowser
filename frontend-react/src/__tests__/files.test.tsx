@@ -9,6 +9,7 @@ import {
 // See router.test.tsx for why RouterProvider comes from react-router.
 import { RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Ace } from "ace-builds";
 import "@/i18n";
 import { createAppRouter } from "@/router";
 import { useAuthStore } from "@/stores/auth";
@@ -1932,5 +1933,194 @@ describe("properties", () => {
     const dialog = await properties();
     expect(property(dialog, "Size")).toBe("10 bytes");
     expect(within(dialog).queryByRole("tab")).toBeNull();
+  });
+});
+
+describe("editing a text file", () => {
+  const notesURL = "/fb/api/resources/docs/notes.txt";
+  const rawURL = `${window.location.origin}/fb/api/raw/docs/notes.txt?inline=true`;
+  let saved: { url: string; body: unknown }[];
+  let disk: Uint8Array;
+  let modified: string;
+
+  /** GET and PUT of /docs/notes.txt, kept in `disk`, and its folder. */
+  function notesFile() {
+    serve(
+      dir("/docs/", [{ name: "notes.txt", type: "text" }]),
+      (url, init) => {
+        if (url !== notesURL) return undefined;
+        if (init.method === "PUT") {
+          saved.push({ url, body: init.body });
+          disk = new TextEncoder().encode(String(init.body));
+          modified = "2026-01-02T03:04:06Z";
+          return new Response("", { status: 200 });
+        }
+        return Response.json({
+          ...dirListing("/"),
+          path: "/docs/notes.txt",
+          name: "notes.txt",
+          isDir: false,
+          size: disk.length,
+          type: "text",
+          extension: ".txt",
+          modified,
+          // What the server's JSON encoding makes of invalid UTF-8.
+          content: new TextDecoder().decode(disk),
+          items: undefined,
+        });
+      },
+      (url) =>
+        url === rawURL ? new Response(disk.slice(), { status: 200 }) : undefined
+    );
+  }
+
+  /** The Ace editor on the page, once Ace is in its element. */
+  function ace() {
+    return vi.waitFor(() => {
+      const element = screen.getByTestId("text-editor") as unknown as {
+        env?: { editor: Ace.Editor };
+      };
+      expect(element.env).toBeDefined();
+      return element.env!.editor;
+    });
+  }
+
+  /** Types `text` at the end, and waits for the page to see the change. */
+  async function type(text: string) {
+    const editor = await ace();
+    editor.navigateFileEnd();
+    editor.insert(text);
+    await vi.waitFor(() => expect(saveButton().disabled).toBe(false));
+  }
+
+  const saveButton = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+
+  async function edit() {
+    const router = await boot("/fb/files/docs/notes.txt");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await ace();
+    return router;
+  }
+
+  beforeEach(() => {
+    saved = [];
+    disk = new TextEncoder().encode("hello\n");
+    modified = "2026-01-02T03:04:05Z";
+  });
+
+  it("saves the changes with PUT and shows them once closed", async () => {
+    loggedIn();
+    notesFile();
+    await edit();
+    const editor = await ace();
+
+    expect(editor.getValue()).toBe("hello\n");
+    expect(editor.getReadOnly()).toBe(false);
+    // Nothing to save yet; previous, next and the file actions are gone.
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+
+    await type("world\n");
+    fireEvent.click(saveButton());
+
+    await vi.waitFor(() =>
+      expect(saved).toEqual([{ url: notesURL, body: "hello\nworld\n" }])
+    );
+    await vi.waitFor(() => expect(saveButton().disabled).toBe(true));
+    // The page has the file again, as saved.
+    await vi.waitFor(() => expect(requested(notesURL)).toHaveLength(3));
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await vi.waitFor(async () =>
+      expect((await ace()).getValue()).toBe("hello\nworld\n")
+    );
+    expect((await ace()).getReadOnly()).toBe(true);
+    expect(where()).toBe("/fb/files/docs/notes.txt");
+  });
+
+  it("saves with Ctrl+S", async () => {
+    loggedIn();
+    notesFile();
+    await edit();
+    await type("!");
+
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+
+    await vi.waitFor(() =>
+      expect(saved).toEqual([{ url: notesURL, body: "hello\n!" }])
+    );
+  });
+
+  it("asks before closing with changes, and discards them", async () => {
+    loggedIn();
+    notesFile();
+    await edit();
+    await type("draft");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "Are you sure you wish to discard the changes you've made?"
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+
+    await vi.waitFor(async () =>
+      expect((await ace()).getReadOnly()).toBe(true)
+    );
+    expect((await ace()).getValue()).toBe("hello\n");
+    expect(saved).toEqual([]);
+  });
+
+  it("keeps the changes when leaving the page is canceled, and saves them on the way out", async () => {
+    loggedIn();
+    notesFile();
+    serve(dir("/"));
+    const router = await edit();
+    await type("draft");
+
+    // A link to another page of the app.
+    act(() => {
+      void router.navigate("/files/");
+    });
+    let dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe("/fb/files/docs/notes.txt");
+    expect((await ace()).getValue()).toBe("hello\ndraft");
+
+    act(() => {
+      void router.navigate("/files/");
+    });
+    dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    );
+    await vi.waitFor(() => expect(where()).toBe("/fb/files/"));
+    expect(saved).toEqual([{ url: notesURL, body: "hello\ndraft" }]);
+  });
+
+  it("does not edit a file that is not UTF-8", async () => {
+    loggedIn();
+    disk = new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x0a]); // "café" in Latin-1
+    notesFile();
+    await boot("/fb/files/docs/notes.txt");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Only UTF-8 text files can be edited."
+    );
+    await vi.waitFor(async () =>
+      expect((await ace()).getReadOnly()).toBe(true)
+    );
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("offers no Edit without the permission to modify", async () => {
+    loggedIn({ modify: false });
+    notesFile();
+    await boot("/fb/files/docs/notes.txt");
+    await ace();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 });

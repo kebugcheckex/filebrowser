@@ -1,9 +1,9 @@
 // Copied from frontend/src/api/files.ts. fetch is the same apart from the 202
 // check, download is split into one file (download) and archives
-// (downloadArchive), post takes an AbortSignal (see below), moveCopy leaves
-// closing the dialog to the caller, and the URL getters take any resource,
-// not only a listing item. The rest of that module comes over
-// with the features that use it. Keep the copies in step.
+// (downloadArchive), post takes an AbortSignal (see below), put takes a
+// string only, moveCopy leaves closing the dialog to the caller, and the URL
+// getters take any resource, not only a listing item. The rest of that
+// module comes over with the features that use it. Keep the copies in step.
 import { useAuthStore } from "@/stores/auth";
 import { baseURL } from "@/utils/constants";
 import { isEncodableResponse, makeRawResource } from "@/utils/encodings";
@@ -214,6 +214,17 @@ async function resourceAction(url: string, method: ApiMethod) {
 
 export async function remove(url: string) {
   return resourceAction(url, "DELETE");
+}
+
+/**
+ * Replaces the content of the existing file at the `/files/...` URL `url`
+ * with `content`, encoded as UTF-8.
+ */
+export async function put(url: string, content: string) {
+  return fetchURL(`/api/resources${removePrefix(url)}`, {
+    method: "PUT",
+    body: content,
+  });
 }
 
 /** One item to copy or move: both URLs are encoded `/files/...` URLs. */

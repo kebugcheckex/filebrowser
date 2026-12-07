@@ -12,13 +12,14 @@ import { StatusError } from "@/api/utils";
  */
 export async function fetchContent(
   url: string,
-  init: { signal?: AbortSignal; range?: string } = {}
+  init: { signal?: AbortSignal; range?: string; cache?: RequestCache } = {}
 ): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, {
       credentials: "same-origin",
       signal: init.signal,
+      ...(init.cache !== undefined && { cache: init.cache }),
       ...(init.range !== undefined && { headers: { Range: init.range } }),
     });
   } catch (e) {
